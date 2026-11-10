@@ -1,4 +1,4 @@
 [submodule "rockbox"]
 	path = rockbox
 	url = https://github.com/teknal-studio/rockbox.git
-	branch = rebase-upstream
+	branch = y2
