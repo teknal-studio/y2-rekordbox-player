@@ -1,0 +1,19 @@
+# Innioasis Y2 front buttons and wheel (input device "mtk-tpd").
+#
+# Stock Y2 firmware has no layout for this device, so Android falls back to
+# Generic.kl: the wheel becomes DPAD_UP/DOWN and Previous/Next DPAD_LEFT/RIGHT.
+# Rockbox's Innioasis app expects media keys instead, as the Y1 sends. Media
+# keys also reach Rockbox's media button receiver while the screen is off.
+#
+# A device-specific layout replaces Generic.kl for this device, so every key
+# the device reports is listed (from /proc/bus/input/devices, measured with
+# getevent on a Y2, 2026-11-06).
+
+key 28    ENTER                 # Centre
+key 103   MEDIA_PLAY            # wheel anticlockwise = Rockbox scroll back
+key 108   MEDIA_PAUSE           # wheel clockwise     = Rockbox scroll forward
+key 105   MEDIA_PREVIOUS        # Previous
+key 106   MEDIA_NEXT            # Next
+key 158   BACK                  # Back / Menu
+key 164   MEDIA_PLAY_PAUSE      # Play/Pause
+key 109   PAGE_DOWN             # reported by the driver, no physical button seen

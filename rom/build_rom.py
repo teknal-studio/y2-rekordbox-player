@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Build the TEKNAL Y2 ROM from Innioasis's stock Y2 firmware.
+
+usage: build_rom.py --base DIR --rockbox APK --key PK8 --cert PEM --out ZIP
+                    [--overlay DIR] [--work DIR]
+
+Runs inside the y2-rockbox-build container, which has debugfs, e2fsck,
+zipalign, apksigner and openssl. ./build.sh calls it.
+
+What it changes in the stock system image:
+
+1. Re-signs every app signed with the firmware's platform key with ours.
+   Rockbox runs as Android's system user, and Android only allows that for an
+   app signed with the same key as the firmware. Innioasis's key is private,
+   so the firmware's platform apps move to our key instead. Apps signed with
+   Innioasis's other keys are left as they are.
+2. Adds Rockbox as a built-in app: the APK in /system/priv-app, librockbox.so
+   in /system/lib, and its codecs and libmisc.so in /system/lib/rockbox (the
+   fork looks there when it has no app library folder; see apps/codecs.c).
+3. Removes the stock launcher, so Rockbox is the only home screen.
+4. Copies the overlay (rom/overlay/system) over /system: key layouts so far.
+5. With --adb, a test build with root ADB on, which stock has off. Not for
+   release. boot.img's default.prop turns ADB on at boot, and init.rc turns
+   on the USB debugging setting once Android is up, since the stock framework
+   otherwise switches ADB back off. Stock's ramdisk has no adbd at all, so it
+   is copied from another Y2 boot.img (--adb-from: Innioasis's Dev base).
+
+The scatter flashes userdata too, so a flashed device starts with no record
+of the old signatures. Flashing only system.img over an existing install
+would leave Android refusing the re-signed apps.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+import boot_image
+import package_rom
+
+BUILD_TOOLS = "/opt/sdk/build-tools/28.0.3"
+LABEL = b"u:object_r:system_file:s0\0"   # every file in the stock image has it
+APP_DIRS = ("/app", "/priv-app", "/framework")
+STOCK_LAUNCHER = "/priv-app/MyLauncher.apk"
+ROCKBOX_APK = "/priv-app/org.rockbox.apk"
+ROCKBOX_LIB = "/lib/librockbox.so"
+ROCKBOX_LIBDIR = "/lib/rockbox"
+ADB_PROPS = {"ro.secure": "0", "ro.debuggable": "1", "ro.adb.secure": "0",
+             "persist.sys.usb.config": "mass_storage,adb"}
+ADB_INIT_RC = """
+# test build: keep ADB on (rom/build_rom.py --adb)
+on property:sys.boot_completed=1
+    start adb_setting
+
+service adb_setting /system/bin/sh -c "settings put global adb_enabled 1"
+    disabled
+    oneshot
+"""
+SIGNATURE_FILES = ("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA",
+                   "META-INF/*.EC", "META-INF/MANIFEST.MF")
+
+
+def run(*cmd, **kw):
+    return subprocess.run(cmd, check=True, text=True, capture_output=True, **kw).stdout
+
+
+def parse_ls(text):
+    """Entries of `debugfs -R "ls -p DIR"`: (name, mode, is_dir)."""
+    entries = []
+    for line in text.splitlines():
+        parts = line.strip().split("/")
+        if len(parts) < 7 or parts[0] != "":
+            continue
+        name, mode = parts[5], int(parts[2], 8)
+        if name in (".", ".."):
+            continue
+        entries.append((name, mode, mode & 0o170000 == 0o040000))
+    return entries
+
+
+def list_apks(img, top):
+    """Image paths of the .apk files under top, recursively."""
+    out = []
+    for name, _mode, is_dir in parse_ls(run("debugfs", "-R", f"ls -p {top}", img)):
+        path = f"{top}/{name}"
+        if is_dir:
+            out += list_apks(img, path)
+        elif name.endswith(".apk"):
+            out.append(path)
+    return out
+
+
+def _fingerprint(x509_text_cmd, data=None):
+    out = subprocess.run(x509_text_cmd, input=data, capture_output=True, check=True).stdout
+    line = out.decode().strip()            # "sha256 Fingerprint=AA:BB:..."
+    return line.split("=", 1)[1].upper()
+
+
+def cert_sha256(apk):
+    """SHA-256 of the APK's (first) v1 signing certificate, or None.
+
+    Read with openssl: Java's keytool refuses the older signature
+    algorithms the stock firmware's apps use."""
+    try:
+        with zipfile.ZipFile(apk) as z:
+            blocks = sorted(n for n in z.namelist() if n.startswith("META-INF/")
+                            and n.rsplit(".", 1)[-1] in ("RSA", "DSA", "EC"))
+            if not blocks:
+                return None
+            pkcs7 = z.read(blocks[0])
+        certs = subprocess.run(["openssl", "pkcs7", "-inform", "DER", "-print_certs"],
+                               input=pkcs7, capture_output=True, check=True).stdout
+        return _fingerprint(["openssl", "x509", "-noout", "-fingerprint", "-sha256"], certs)
+    except (zipfile.BadZipFile, subprocess.CalledProcessError, IndexError):
+        return None
+
+
+def pem_sha256(pem):
+    return _fingerprint(["openssl", "x509", "-noout", "-fingerprint", "-sha256", "-in", pem])
+
+
+def sign_apk(src, dst, key, cert):
+    """Replace an APK's signature with ours (v1 + v2, aligned)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        bare = os.path.join(tmp, "bare.apk")
+        aligned = os.path.join(tmp, "aligned.apk")
+        shutil.copyfile(src, bare)
+        # zip exits 12 when there was nothing to delete (an unsigned APK)
+        subprocess.run(["zip", "-q", "-d", bare, *SIGNATURE_FILES], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        run(f"{BUILD_TOOLS}/zipalign", "-f", "4", bare, aligned)
+        run(f"{BUILD_TOOLS}/apksigner", "sign", "--min-sdk-version", "19",
+            "--key", key, "--cert", cert, "--out", dst, aligned)
+    if cert_sha256(dst) != pem_sha256(cert):
+        sys.exit(f"re-signing {src} didn't take")
+
+
+class ImageEdit:
+    """A batch of debugfs commands that write files into an ext4 image, each
+    owned by root with the stock image's mode and SELinux label."""
+
+    def __init__(self, workdir):
+        self.cmds = []
+        self.label = os.path.join(workdir, "selinux-label")
+        with open(self.label, "wb") as f:
+            f.write(LABEL)
+
+    def _attrs(self, path, mode):
+        self.cmds += [f"sif {path} mode 0{mode:o}", f"sif {path} uid 0",
+                      f"sif {path} gid 0",
+                      f"ea_set -f {self.label} {path} security.selinux"]
+
+    def mkdir(self, path):
+        self.cmds.append(f"mkdir {path}")
+        self._attrs(path, 0o040755)
+
+    def put(self, path, local, replace=False):
+        if replace:
+            self.cmds.append(f"rm {path}")
+        self.cmds.append(f"write {local} {path}")
+        self._attrs(path, 0o100644)
+
+    def remove(self, path):
+        self.cmds.append(f"rm {path}")
+
+    def script(self):
+        return "\n".join(self.cmds) + "\n"
+
+
+def exists(img, path):
+    out = subprocess.run(["debugfs", "-R", f"stat {path}", img],
+                         text=True, capture_output=True)
+    return "Inode:" in out.stdout
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--base", required=True, help="extracted stock firmware")
+    ap.add_argument("--rockbox", required=True, help="Rockbox APK (signed here)")
+    ap.add_argument("--key", required=True, help="our platform key (.pk8)")
+    ap.add_argument("--cert", required=True, help="our platform certificate (.pem)")
+    ap.add_argument("--overlay", default=os.path.join(os.path.dirname(__file__), "overlay"))
+    ap.add_argument("--work", default=None, help="work folder (default: a temp folder)")
+    ap.add_argument("--out", required=True, help="the ROM zip to write")
+    ap.add_argument("--adb", action="store_true", help="test build with root ADB on")
+    ap.add_argument("--adb-from", help="a Y2 boot.img with sbin/adbd (for --adb)")
+    a = ap.parse_args()
+    if a.adb and not a.adb_from:
+        ap.error("--adb needs --adb-from")
+
+    work = a.work or tempfile.mkdtemp(prefix="y2rom-")
+    rom = os.path.join(work, "rom")
+    apks = os.path.join(work, "apks")
+    os.makedirs(rom, exist_ok=True)
+    os.makedirs(apks, exist_ok=True)
+    rockbox = os.path.join(work, "org.rockbox.apk")
+    sign_apk(a.rockbox, rockbox, a.key, a.cert)
+
+    # 1. the ROM folder: the stock scatter and its download files
+    with open(os.path.join(a.base, package_rom.SCATTER)) as f:
+        files = package_rom.download_files(f.read())
+    for n in [package_rom.SCATTER] + files:
+        shutil.copyfile(os.path.join(a.base, n), os.path.join(rom, n))
+    img = os.path.join(rom, "system.img")
+    edit = ImageEdit(work)
+
+    # 2. re-sign the platform apps
+    run("debugfs", "-R", "dump /framework/framework-res.apk "
+        f"{apks}/framework-res.apk", img)
+    platform = cert_sha256(f"{apks}/framework-res.apk")
+    if not platform:
+        sys.exit("can't read the firmware's platform certificate")
+    resigned = []
+    for path in sorted(p for top in APP_DIRS for p in list_apks(img, top)):
+        if path == STOCK_LAUNCHER:
+            continue
+        local = os.path.join(apks, path.strip("/").replace("/", "__"))
+        run("debugfs", "-R", f"dump {path} {local}", img)
+        if cert_sha256(local) != platform:
+            continue
+        sign_apk(local, local + ".signed", a.key, a.cert)
+        edit.put(path, local + ".signed", replace=True)
+        resigned.append(path)
+    print(f"re-signed {len(resigned)} platform apps")
+
+    # 3. Rockbox
+    if exists(img, STOCK_LAUNCHER):
+        edit.remove(STOCK_LAUNCHER)
+    libs = os.path.join(work, "rockbox-libs")
+    with zipfile.ZipFile(rockbox) as z:
+        names = [n for n in z.namelist()
+                 if n.startswith("lib/armeabi/") and n.endswith(".so")]
+        z.extractall(libs, names)
+    if "lib/armeabi/librockbox.so" not in names:
+        sys.exit(f"{a.rockbox} has no lib/armeabi/librockbox.so")
+    edit.put(ROCKBOX_APK, rockbox, replace=exists(img, ROCKBOX_APK))
+    edit.put(ROCKBOX_LIB, os.path.join(libs, "lib/armeabi/librockbox.so"),
+             replace=exists(img, ROCKBOX_LIB))
+    if not exists(img, ROCKBOX_LIBDIR):
+        edit.mkdir(ROCKBOX_LIBDIR)
+    for n in sorted(names):
+        if n != "lib/armeabi/librockbox.so":
+            edit.put(f"{ROCKBOX_LIBDIR}/{os.path.basename(n)}",
+                     os.path.join(libs, n))
+
+    # 4. overlay
+    root = os.path.join(a.overlay, "system")
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel = "/" + os.path.relpath(dirpath, root).replace(os.sep, "/")
+        rel = "" if rel == "/." else rel
+        for d in sorted(dirnames):
+            if not exists(img, f"{rel}/{d}"):
+                edit.mkdir(f"{rel}/{d}")
+        for fn in sorted(filenames):
+            edit.put(f"{rel}/{fn}", os.path.join(dirpath, fn),
+                     replace=exists(img, f"{rel}/{fn}"))
+
+    script = os.path.join(work, "debugfs.cmds")
+    with open(script, "w") as f:
+        f.write(edit.script())
+    out = subprocess.run(["debugfs", "-w", "-f", script, img],
+                         text=True, capture_output=True)
+    errors = [l for l in out.stderr.splitlines()
+              if l.strip() and not l.startswith("debugfs ")]
+    if errors:
+        sys.exit("debugfs reported errors:\n" + "\n".join(errors))
+    fsck = subprocess.run(["e2fsck", "-fn", img], text=True, capture_output=True)
+    if fsck.returncode != 0:
+        sys.exit("system.img fails e2fsck:\n" + fsck.stdout + fsck.stderr)
+
+    # 5. check what landed, then package
+    for path in [ROCKBOX_APK, ROCKBOX_LIB] + resigned:
+        if not exists(img, path):
+            sys.exit(f"{path} missing from the built image")
+    if exists(img, STOCK_LAUNCHER):
+        sys.exit(f"{STOCK_LAUNCHER} still in the built image")
+    if a.adb:
+        boot = os.path.join(rom, "boot.img")
+        with open(a.adb_from, "rb") as f:
+            adbd = boot_image.ramdisk_file(f.read(), "sbin/adbd")
+        with open(boot, "rb") as f:
+            data = boot_image.edit_ramdisk(f.read(), {
+                "default.prop": lambda b: boot_image.set_props(
+                    b.decode(), ADB_PROPS).encode(),
+                "init.rc": lambda b: b + ADB_INIT_RC.encode()},
+                add={"sbin/adbd": (0o100750, adbd)})
+        with open(boot, "wb") as f:
+            f.write(data)
+        print("test build: root ADB on")
+    package_rom.main(rom, a.out)
+
+
+if __name__ == "__main__":
+    main()

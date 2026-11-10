@@ -1,4 +1,4 @@
-"""build/package_rom.py: the zip holds the scatter and only the files it marks
+"""rom/package_rom.py: the zip holds the scatter and only the files it marks
 for download, on synthetic inputs."""
 import os
 import tempfile

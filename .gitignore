@@ -8,3 +8,7 @@ hwparam.json
 *.keystore
 .DS_Store
 tools/.venv/
+# Our platform signing key (rom/make_keys.sh): private, never commit
+keys/
+*.pk8
+__pycache__/
