@@ -94,6 +94,7 @@ class WriterTest(unittest.TestCase):
         return tree_of(py), tree_of(jv)
 
     def assert_same_files(self, py, jv):
+        jv = {k: v for k, v in jv.items() if os.path.basename(k) != '.order'}
         self.assertEqual(sorted(jv), sorted(py))
         for rel in py:
             self.assertEqual(jv[rel][0], py[rel][0], rel)
@@ -109,7 +110,26 @@ class WriterTest(unittest.TestCase):
 
     def test_writer_times_equal_python(self):
         py, jv = self.both(pdb_fixture.sample(), times=True)
-        self.assertEqual({k: v[1] for k, v in jv.items()}, {k: v[1] for k, v in py.items()})
+        self.assertEqual({k: v[1] for k, v in jv.items() if os.path.basename(k) != '.order'},
+                         {k: v[1] for k, v in py.items()})
+
+    def test_order_file_lists_rekordbox_order(self):
+        # the Y2's storage doesn't keep file times, so Rockbox's catalog
+        # reads each folder's order from .order (apps/filetree.c)
+        py, jv = self.both(pdb_fixture.sample())
+        self.assertEqual(jv['.order'][0].decode('utf-8').splitlines(),
+                         ['Top Hits.m3u8', 'System 2023', 'Bad_ Name_.m3u8', 'Bad- Name_.m3u8'])
+        self.assertEqual(jv['System 2023/.order'][0].decode('utf-8').splitlines(),
+                         ['Emotion', 'Mix.m3u8'])
+        self.assertEqual(jv['System 2023/Emotion/.order'][0].decode('utf-8').splitlines(),
+                         ['HAPPY.m3u8', 'SAD.m3u8'])
+
+    def test_order_file_uses_written_names_on_edge(self):
+        py, jv = self.both(pdb_fixture.edge())
+        listed = jv['Edge/.order'][0].decode('utf-8').splitlines()
+        on_disk = sorted(os.path.basename(k) for k in jv
+                         if os.path.dirname(k) == 'Edge' and os.path.basename(k) != '.order')
+        self.assertEqual(sorted(listed), on_disk)
 
     def test_writer_equals_python_on_large(self):
         self.assert_same_files(*self.both(pdb_fixture.large(10000, 500, 40, 30)))
