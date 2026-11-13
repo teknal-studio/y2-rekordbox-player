@@ -194,6 +194,12 @@ class StoreTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.live + '.new'))
         self.assertFalse(os.path.exists(self.live + '.old'))
 
+    def test_failure_reports_the_reason(self):
+        with open(self.pdb, 'wb') as f:
+            f.write(pdb_fixture.sample()[:6000])
+        r = self.store()
+        self.assertIn('past the end of the file', r.stdout.decode())
+
     def test_bad_database_fails_and_keeps_live_tree(self):
         with open(self.pdb, 'wb') as f:
             f.write(pdb_fixture.sample()[:6000])
