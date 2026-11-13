@@ -55,5 +55,83 @@ class ReaderTest(unittest.TestCase):
         self.assertTrue(r.stderr.decode().startswith('bad export.pdb:'), r.stderr.decode())
 
 
+def tree_of(root):
+    """Relative path -> (bytes or None for a folder, mtime)."""
+    out = {}
+    for d, ds, fs in os.walk(root):
+        for x in ds + fs:
+            full = os.path.join(d, x)
+            rel = os.path.relpath(full, root)
+            data = None
+            if os.path.isfile(full):
+                with open(full, 'rb') as f:
+                    data = f.read()
+            out[rel] = (data, int(os.stat(full).st_mtime))
+    return out
+
+
+@java_host.skip_unless_available
+class WriterTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def both(self, data, times=False):
+        """Write data with both tools; returns (python tree, java tree)."""
+        pdb = os.path.join(self.work, 'export.pdb')
+        with open(pdb, 'wb') as f:
+            f.write(data)
+        py = os.path.join(self.work, 'py')
+        _db, tracks, tree, entries = pp.load(pdb)
+        pp.write_playlists(py, tree, tracks, entries, False, '/storage/sdcard1')
+        jv = os.path.join(self.work, 'java')
+        args = [pdb, jv] + (['--times'] if times else [])
+        r = java_host.run_java('Y2PlaylistWriter', *args, work=self.work)
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        return tree_of(py), tree_of(jv)
+
+    def assert_same_files(self, py, jv):
+        self.assertEqual(sorted(jv), sorted(py))
+        for rel in py:
+            self.assertEqual(jv[rel][0], py[rel][0], rel)
+
+    def test_writer_equals_python_on_sample(self):
+        self.assert_same_files(*self.both(pdb_fixture.sample()))
+
+    def test_writer_equals_python_on_edge(self):
+        self.assert_same_files(*self.both(pdb_fixture.edge()))
+
+    def test_writer_equals_python_on_dangling(self):
+        self.assert_same_files(*self.both(pdb_fixture.sample_dangling()))
+
+    def test_writer_times_equal_python(self):
+        py, jv = self.both(pdb_fixture.sample(), times=True)
+        self.assertEqual({k: v[1] for k, v in jv.items()}, {k: v[1] for k, v in py.items()})
+
+    def test_writer_equals_python_on_large(self):
+        self.assert_same_files(*self.both(pdb_fixture.large(10000, 500, 40, 30)))
+
+    def test_large_library_under_small_heap(self):
+        pdb = os.path.join(self.work, 'export.pdb')
+        with open(pdb, 'wb') as f:
+            f.write(pdb_fixture.large(50000, 1000, 100, 60))
+        r = java_host.run_java('Y2PlaylistWriter', pdb, os.path.join(self.work, 'out'),
+                               heap_mb=48, work=self.work)
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        self.assertIn('and 1000 playlists', r.stdout.decode())
+
+    def test_refuses_existing_outdir(self):
+        pdb = os.path.join(self.work, 'export.pdb')
+        with open(pdb, 'wb') as f:
+            f.write(pdb_fixture.sample())
+        os.mkdir(os.path.join(self.work, 'out'))
+        r = java_host.run_java('Y2PlaylistWriter', pdb, os.path.join(self.work, 'out'),
+                               work=self.work)
+        self.assertEqual(r.returncode, 2)
+
+
 if __name__ == '__main__':
     unittest.main()

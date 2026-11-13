@@ -14,7 +14,7 @@ from helpers import ROOT
 
 IMAGE = 'y2-rockbox-build'
 SRC = 'rockbox/android/y1/src/org/rockbox'
-JAVA_FILES = ['Y2Pdb.java']
+JAVA_FILES = ['Y2Pdb.java', 'Y2PlaylistWriter.java']
 
 _classes = None
 
@@ -31,7 +31,9 @@ def skip_unless_available(cls):
 
 
 def _docker(args, mounts):
-    cmd = ['docker', 'run', '--rm', '--platform', 'linux/amd64']
+    # UTF-8 file names, as on Android (the image's default locale is POSIX)
+    cmd = ['docker', 'run', '--rm', '--platform', 'linux/amd64',
+           '-e', 'LANG=C.UTF-8', '-e', 'LC_ALL=C.UTF-8']
     for host, inside in mounts:
         cmd += ['-v', f'{host}:{inside}']
     return cmd + [IMAGE] + args
