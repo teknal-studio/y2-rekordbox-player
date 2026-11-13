@@ -133,5 +133,76 @@ class WriterTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
 
 
+@java_host.skip_unless_available
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.work = self.tmp.name
+        self.pdb = os.path.join(self.work, 'export.pdb')
+        with open(self.pdb, 'wb') as f:
+            f.write(pdb_fixture.sample())
+        self.live = os.path.join(self.work, 'Rekordbox Playlists')
+        self.stamp = os.path.join(self.work, 'playlists.stamp')
+        os.makedirs(self.live)
+        with open(os.path.join(self.live, 'Gone.m3u8'), 'w') as f:
+            f.write('#EXTM3U\n')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def store(self, *extra):
+        return java_host.run_java('Y2PlaylistStore', self.pdb, self.live, self.stamp,
+                                  *extra, work=self.work)
+
+    def stamp_text(self):
+        with open(self.stamp) as f:
+            return f.read().strip()
+
+    def test_sync_replaces_live_tree(self):
+        r = self.store()
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        found = tree_of(self.live)
+        self.assertNotIn('Gone.m3u8', found)
+        self.assertIn('System 2023/Emotion/HAPPY.m3u8', found)
+        self.assertTrue(self.stamp_text().endswith(' ok'))
+
+    def test_failure_mid_write_keeps_live_tree(self):
+        before = tree_of(self.live)
+        r = self.store('--fail-after', '1')
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        self.assertEqual(tree_of(self.live), before)
+        self.assertFalse(os.path.exists(self.live + '.new'))
+        self.assertTrue(self.stamp_text().endswith(' failed'))
+
+    def test_failed_export_is_not_retried(self):
+        self.store('--fail-after', '1')
+        self.assertEqual(self.store('--check').stdout.decode().strip(), 'current')
+        st = os.stat(self.pdb)
+        os.utime(self.pdb, (st.st_atime, st.st_mtime + 60))
+        self.assertEqual(self.store('--check').stdout.decode().strip(), 'needed')
+
+    def test_new_export_is_needed_first(self):
+        self.assertEqual(self.store('--check').stdout.decode().strip(), 'needed')
+        self.store()
+        self.assertEqual(self.store('--check').stdout.decode().strip(), 'current')
+
+    def test_leftovers_are_cleaned(self):
+        for leftover in (self.live + '.new', self.live + '.old'):
+            os.makedirs(os.path.join(leftover, 'junk'))
+        r = self.store()
+        self.assertEqual(r.returncode, 0, r.stderr.decode())
+        self.assertFalse(os.path.exists(self.live + '.new'))
+        self.assertFalse(os.path.exists(self.live + '.old'))
+
+    def test_bad_database_fails_and_keeps_live_tree(self):
+        with open(self.pdb, 'wb') as f:
+            f.write(pdb_fixture.sample()[:6000])
+        before = tree_of(self.live)
+        r = self.store()
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(tree_of(self.live), before)
+        self.assertTrue(self.stamp_text().endswith(' failed'))
+
+
 if __name__ == '__main__':
     unittest.main()
