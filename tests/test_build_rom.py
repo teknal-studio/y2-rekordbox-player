@@ -105,3 +105,20 @@ class AddResources(unittest.TestCase):
         with self.zipfile.ZipFile(dst) as z:
             self.assertFalse([n for n in z.namelist()
                               if "/._" in n or n.endswith(".DS_Store")])
+
+
+class FirstBootDefaults(unittest.TestCase):
+    """themes/rockbox/.rockbox/defaults.cfg, the firmware's first-boot settings."""
+
+    def setUp(self):
+        path = os.path.join(os.path.dirname(build_rom.__file__), "..", "themes",
+                            "rockbox", ".rockbox", "defaults.cfg")
+        with open(path) as f:
+            self.cfg = dict(l.split(": ", 1) for l in f.read().splitlines()
+                            if l and not l.startswith("#"))
+
+    def test_defaults_point_at_generated_playlists(self):
+        # the Y2's own sync writes here (Y2PlaylistSync.LIVE); the card is left alone
+        self.assertEqual(self.cfg["playlist catalog directory"],
+                         "/sdcard/Rekordbox Playlists")
+        self.assertEqual(self.cfg["sort playlists"], "oldest")

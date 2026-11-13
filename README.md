@@ -42,7 +42,7 @@ The project is moving to a new base. It used to build on SPYCE's Y2-Rockbox V2.5
 
 **Still to do:**
 
-- the Y2 regenerating its playlists from the card's export by itself (`docs/superpowers/plans/2026-11-13-y2-playlist-sync.md`)
+- the Y2 regenerating its playlists from the card's export by itself: built, being tested on the device (`docs/superpowers/plans/2026-11-13-y2-playlist-sync.md`)
 - auto-off behaviour for long gigs
 
 On the old base, the Y2 worked in USB storage mode on a CDJ-3000, an OPUS-QUAD and over Pro DJ Link.
@@ -154,17 +154,17 @@ Flashing replaces the Y2's firmware and erases its internal storage. Back up fir
 
 If the updater hangs right after "fuse library not installed" and then times out, another app is holding the Mac's USB devices. On our Mac, quitting Pioneer's `FwUpdateManagerd` and `DJM-A9 AutoLauncherd` fixed it.
 
-## Put your playlists on the card
+## Playlists
 
-After exporting your library to the card from rekordbox, with the card mounted on your computer:
+The Y2 keeps its Playlists menu in step with rekordbox by itself. Export your library to the card from rekordbox as usual, in your computer's card slot or through the Y2's disk mode. When the card next mounts on the Y2, it reads `PIONEER/rekordbox/export.pdb`, and if the export is new it shows "SYNCING PLAYLISTS", rebuilds the tree in `/sdcard/Rekordbox Playlists` on internal storage, and restarts Rockbox with it: your folders, your playlists, in rekordbox order. An unchanged export is skipped. The card is only read, never written, and a failed sync keeps the playlists you had.
+
+That folder belongs to the sync, which replaces it on each new export, so don't save your own playlists into it.
+
+The same logic runs on a computer, which is handy for checking an export or for another player:
 
 ```sh
 python3 -I tools/pdb_playlists.py /Volumes/CARD/PIONEER/rekordbox/export.pdb --playlists /tmp/Playlists
-cp -R /tmp/Playlists /Volumes/CARD/
-python3 -I tools/stamp_card_playlists.py /tmp/Playlists /Volumes/CARD
 ```
-
-The Y2 shows them in rekordbox order, with folders, from the card's `Playlists/` folder. Soon it will build them itself on internal storage after each export (see the plan above).
 
 ## Now Playing theme
 
