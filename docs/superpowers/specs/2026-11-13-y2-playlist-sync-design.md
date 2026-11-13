@@ -117,4 +117,6 @@ The fork's playlist folder patch (folders in the catalog, Back one level at a ti
 
 ## Measured so far
 
-Ben's export (2026-11-13, copied read-only from the Y2's card over disk mode): `export.pdb` 800 KB, 805 tracks, 15 folders, 212 playlists, 2,609 playlist entries; the generated tree is about 1 MB. The Python tool generates it in 0.16 s on the Mac. The Y2 should take roughly 1 to 3 s, mostly the 212 file writes; measure it once the generator runs on the device.
+Ben's export (2026-11-13, copied read-only from the Y2's card over disk mode): `export.pdb` 800 KB, 805 tracks, 15 folders, 212 playlists, 2,609 playlist entries; the generated tree is about 1 MB. The Python tool generates it in 0.16 s on the Mac.
+
+On the Y2 (2026-11-13), the Java sync (`Y2PlaylistStore`, run with `dalvikvm -Xmx48m`, writing to `/data/local/tmp`, ext4, with times) took: Ben's export 0.9 s; a synthetic 20,000-track, 1,000-playlist export 13.4 s; 50,000 tracks, 1,000 playlists 16.4 s. None ran out of the 48 MB heap. Writing to internal storage (vfat behind FUSE, or its raw mount) may be slower; the first device build logs the sync time and whether file times could be set.
