@@ -131,3 +131,18 @@ def sample():
         T_TREE: [{'rows': tree, 'deleted': {8}}],
         T_ENTRIES: [{'rows': entries_p1}, {'rows': entries_p2}],
     })
+
+
+def sample_dangling():
+    """One playlist, "Gaps", listing tracks 1, 999 and 2; 999 isn't a track."""
+    artists = [artist_row(1, 'DJ One')]
+    tracks = [track_row(1, 1, 'One', '/Contents/a/one.aiff', 100),
+              track_row(2, 1, 'Two', '/Contents/b/two.aiff', 200)]
+    tree = [tree_row(10, 0, 0, False, 'Gaps')]
+    entries = [entry_row(1, 1, 10), entry_row(2, 999, 10), entry_row(3, 2, 10)]
+    return build({
+        T_TRACKS: [{'rows': tracks}],
+        T_ARTISTS: [{'rows': artists}],
+        T_TREE: [{'rows': tree}],
+        T_ENTRIES: [{'rows': entries}],
+    })

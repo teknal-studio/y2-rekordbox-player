@@ -185,7 +185,9 @@ def write_playlists(outdir, tree, tracks, entries, numbered, card_root):
             counts[1] += 1
             lines = ["#EXTM3U"]
             for _, tid in entries.get(n["id"], []):
-                t = tracks[tid]
+                t = tracks.get(tid)
+                if t is None:  # an entry for a track the export doesn't have
+                    continue
                 lines.append(f"#EXTINF:{t['duration']},{t['artist']} - {t['title']}")
                 lines.append(card_root.rstrip("/") + t["path"])
             os.makedirs(os.path.join(outdir, rel), exist_ok=True)
