@@ -60,3 +60,48 @@ class ImageEditScript(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AddResources(unittest.TestCase):
+    """Our theme files go into Rockbox's resource archive, libmisc.so."""
+
+    def setUp(self):
+        import zipfile
+        self.zipfile = zipfile
+        self.tmp = tempfile.mkdtemp()
+        self.src = os.path.join(self.tmp, "libmisc.so")
+        with zipfile.ZipFile(self.src, "w") as z:
+            z.writestr("sdcard/.rockbox/wps/cabbiev2.wps", b"stock")
+            z.writestr("sdcard/.rockbox/themes/", b"")
+            z.writestr("sdcard/.rockbox/themes/old.cfg", b"old")
+        self.tree = os.path.join(self.tmp, "tree")
+        os.makedirs(os.path.join(self.tree, ".rockbox", "themes"))
+        with open(os.path.join(self.tree, ".rockbox", "themes", "old.cfg"), "wb") as f:
+            f.write(b"new")
+        with open(os.path.join(self.tree, ".rockbox", "themes", "mine.cfg"), "wb") as f:
+            f.write(b"mine")
+        self.wps = os.path.join(self.tmp, "my.wps")
+        with open(self.wps, "wb") as f:
+            f.write(b"theme")
+
+    def test_adds_and_replaces_under_sdcard(self):
+        dst = os.path.join(self.tmp, "out.so")
+        build_rom.add_resources(self.src, dst, self.tree,
+                                {".rockbox/wps/Mine.wps": self.wps})
+        with self.zipfile.ZipFile(dst) as z:
+            names = z.namelist()
+            self.assertEqual(z.read("sdcard/.rockbox/wps/cabbiev2.wps"), b"stock")
+            self.assertEqual(z.read("sdcard/.rockbox/themes/old.cfg"), b"new")
+            self.assertEqual(z.read("sdcard/.rockbox/themes/mine.cfg"), b"mine")
+            self.assertEqual(z.read("sdcard/.rockbox/wps/Mine.wps"), b"theme")
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_skips_appledouble_and_ds_store(self):
+        for junk in ("._mine.cfg", ".DS_Store"):
+            with open(os.path.join(self.tree, ".rockbox", "themes", junk), "wb") as f:
+                f.write(b"x")
+        dst = os.path.join(self.tmp, "out.so")
+        build_rom.add_resources(self.src, dst, self.tree, {})
+        with self.zipfile.ZipFile(dst) as z:
+            self.assertFalse([n for n in z.namelist()
+                              if "/._" in n or n.endswith(".DS_Store")])

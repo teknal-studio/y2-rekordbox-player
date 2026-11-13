@@ -43,7 +43,7 @@ def install(storage, theme_src=THEME_SRC):
 
     cfg = os.path.join(storage, 'y2dj-theme.cfg')
     with open(cfg, 'w', newline='\n') as f:
-        f.write(f'wps: /.rockbox/wps/{DEFAULT}.wps\n')
+        f.write(f'wps: /sdcard/.rockbox/wps/{DEFAULT}.wps\n')
     written.append(cfg)
 
     remove_appledouble(written)

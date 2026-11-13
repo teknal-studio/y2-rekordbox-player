@@ -31,18 +31,19 @@ This code turns your Innioasis Y2 into a mini rekordbox. Browse your rekordbox p
 
 The project is moving to a new base. It used to build on SPYCE's Y2-Rockbox V2.5, which is abandoned. It now builds on Innioasis's own Y2 firmware, **Original Software 3.2.1**, with Rockbox from our own fork as the player.
 
-**Working on the new base** (tested on one Y2, 2026-11-09):
+**Working on the new base** (tested on one Y2, 2026-11-09 to 11-12):
 
-- The ROM boots stock 3.2.1 with Rockbox as the home screen, built into the firmware.
-- MP3, FLAC and AIFF play.
-- The Y2's wheel, Previous/Next, Centre and Back work. Holding Centre opens the context menu.
+- The ROM boots stock 3.2.1 with Rockbox as the home screen, built into the firmware, with the TEKNAL boot logo and spinning record.
+- MP3, FLAC and AIFF play, including AIFF from rekordbox exports.
+- The MacClassic-Dark theme is the default. Its volume bar shows for 6 seconds after a volume change.
+- iPod-style controls: Back navigates, Previous/Next always change track, Play/Pause works on every screen, holding Centre opens the context menu.
+- rekordbox playlists in rekordbox order, with folders, and titles in playlist lists.
+- USB disk mode: plugged into a CDJ-3000 or a computer, the Y2 shares its storage by itself and shows a reminder to eject.
 
-**Still to bring over from the old base:**
+**Still to do:**
 
-- the MacClassic-Dark theme with the volume bar, as the default
-- the TEKNAL boot logo and spinning record
-- rekordbox playlists in rekordbox order, AIFF from rekordbox exports, and titles in playlist lists
-- CDJ testing on the new base
+- the Y2 regenerating its playlists from the card's export by itself (`docs/superpowers/plans/2026-11-13-y2-playlist-sync.md`)
+- auto-off behaviour for long gigs
 
 On the old base, the Y2 worked in USB storage mode on a CDJ-3000, an OPUS-QUAD and over Pro DJ Link.
 
@@ -163,11 +164,11 @@ cp -R /tmp/Playlists /Volumes/CARD/
 python3 -I tools/stamp_card_playlists.py /tmp/Playlists /Volumes/CARD
 ```
 
-These tools work, but the Rockbox changes that show the playlists in rekordbox order haven't been brought to the new base yet.
+The Y2 shows them in rekordbox order, with folders, from the card's `Playlists/` folder. Soon it will build them itself on internal storage after each export (see the plan above).
 
 ## Now Playing theme
 
-`themes/MacClassic-Dark-Y2DJ.wps` is the stock MacClassic-Dark theme with the volume shown as a vertical bar on the right edge, next to the volume buttons. It isn't in the new ROM yet.
+`themes/MacClassic-Dark-Y2DJ.wps` is the stock MacClassic-Dark theme with the volume shown as a vertical bar on the right edge, next to the volume buttons, for 6 seconds after a change. The ROM ships it as the default theme, with the theme's images in `themes/rockbox/` (`rom/build_rom.py` adds them to Rockbox's resources).
 
 To try it without flashing, with the Y2's internal storage mounted:
 

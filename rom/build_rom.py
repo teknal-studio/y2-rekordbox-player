@@ -47,6 +47,12 @@ STOCK_LAUNCHER = "/priv-app/MyLauncher.apk"
 ROCKBOX_APK = "/priv-app/org.rockbox.apk"
 ROCKBOX_LIB = "/lib/librockbox.so"
 ROCKBOX_LIBDIR = "/lib/rockbox"
+BOOTANIMATION = "/media/bootanimation.zip"
+RESOURCE_PREFIX = "sdcard/"   # where libmisc.so keeps the .rockbox tree
+HERE = os.path.dirname(os.path.abspath(__file__))
+THEME_TREE = os.path.join(HERE, "..", "themes", "rockbox")
+THEME_WPS = {".rockbox/wps/MacClassic-Dark.wps":
+             os.path.join(HERE, "..", "themes", "MacClassic-Dark-Y2DJ.wps")}
 ADB_PROPS = {"ro.secure": "0", "ro.debuggable": "1", "ro.adb.secure": "0",
              "persist.sys.usb.config": "mass_storage,adb"}
 ADB_INIT_RC = """
@@ -169,6 +175,42 @@ class ImageEdit:
         return "\n".join(self.cmds) + "\n"
 
 
+def add_resources(src, dst, tree, extra):
+    """Copy Rockbox's resource archive (libmisc.so, a zip of the .rockbox
+    tree under sdcard/) from src to dst, adding or replacing the files in
+    tree (a folder holding a .rockbox tree) and extra (archive path ->
+    local file)."""
+    files = {}
+    for dirpath, _dirs, names in os.walk(tree):
+        for n in names:
+            if n.startswith("._") or n == ".DS_Store":
+                continue
+            local = os.path.join(dirpath, n)
+            files[os.path.relpath(local, tree).replace(os.sep, "/")] = local
+    files.update(extra)
+    added = {RESOURCE_PREFIX + name: local for name, local in files.items()}
+    with zipfile.ZipFile(src) as zin, \
+            zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+        have = set()
+        for info in zin.infolist():
+            have.add(info.filename)
+            if info.filename in added:
+                with open(added[info.filename], "rb") as f:
+                    zout.writestr(info, f.read(), zipfile.ZIP_DEFLATED)
+            else:
+                zout.writestr(info, zin.read(info))
+        for name, local in sorted(added.items()):
+            if name in have:
+                continue
+            parts = name.split("/")
+            for i in range(1, len(parts)):
+                d = "/".join(parts[:i]) + "/"
+                if d not in have:
+                    zout.writestr(d, b"")
+                    have.add(d)
+            zout.write(local, name)
+
+
 def exists(img, path):
     out = subprocess.run(["debugfs", "-R", f"stat {path}", img],
                          text=True, capture_output=True)
@@ -184,6 +226,8 @@ def main():
     ap.add_argument("--overlay", default=os.path.join(os.path.dirname(__file__), "overlay"))
     ap.add_argument("--work", default=None, help="work folder (default: a temp folder)")
     ap.add_argument("--out", required=True, help="the ROM zip to write")
+    ap.add_argument("--splash", help="folder with logo.bin and bootanimation.zip "
+                    "(tools/make_splash.py); without it the stock splash stays")
     ap.add_argument("--adb", action="store_true", help="test build with root ADB on")
     ap.add_argument("--adb-from", help="a Y2 boot.img with sbin/adbd (for --adb)")
     a = ap.parse_args()
@@ -205,6 +249,10 @@ def main():
         shutil.copyfile(os.path.join(a.base, n), os.path.join(rom, n))
     img = os.path.join(rom, "system.img")
     edit = ImageEdit(work)
+    if a.splash:
+        shutil.copyfile(os.path.join(a.splash, "logo.bin"), os.path.join(rom, "logo.bin"))
+        edit.put(BOOTANIMATION, os.path.join(a.splash, "bootanimation.zip"),
+                 replace=exists(img, BOOTANIMATION))
 
     # 2. re-sign the platform apps
     run("debugfs", "-R", "dump /framework/framework-res.apk "
@@ -240,6 +288,11 @@ def main():
              replace=exists(img, ROCKBOX_LIB))
     if not exists(img, ROCKBOX_LIBDIR):
         edit.mkdir(ROCKBOX_LIBDIR)
+    misc = os.path.join(libs, "lib/armeabi/libmisc.so")
+    if not os.path.exists(misc):
+        sys.exit(f"{a.rockbox} has no lib/armeabi/libmisc.so")
+    add_resources(misc, misc + ".themed", THEME_TREE, THEME_WPS)
+    os.replace(misc + ".themed", misc)
     for n in sorted(names):
         if n != "lib/armeabi/librockbox.so":
             edit.put(f"{ROCKBOX_LIBDIR}/{os.path.basename(n)}",
