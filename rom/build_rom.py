@@ -20,8 +20,8 @@ What it changes in the stock system image:
 3. Removes the stock launcher, so Rockbox is the only home screen.
 4. Copies the overlay (rom/overlay/system) over /system: key layouts so far.
    Patches vold so a USB host sees the microSD as its first drive (LUN 0)
-   and internal storage second (rom/patch_vold.py). Car stereos and some
-   DJ players only read the first drive.
+   and internal storage second (rom/patch_vold.py), for players that read
+   only the first drive.
 5. With --adb, a test build with root ADB on, which stock has off. Not for
    release. boot.img's default.prop turns ADB on at boot, and init.rc turns
    on the USB debugging setting once Android is up, since the stock framework
