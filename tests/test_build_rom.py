@@ -53,6 +53,22 @@ class ImageEditScript(unittest.TestCase):
         self.edit.put("/app/A.apk", "/w/A.apk", replace=True)
         self.assertEqual(self.edit.cmds[:2], ["rm /app/A.apk", "write /w/A.apk /app/A.apk"])
 
+    def test_put_with_other_mode_group_and_label(self):
+        self.edit.put("/bin/vold", "/w/vold", replace=True, mode=0o100755, gid=2000,
+                      label=b"u:object_r:vold_exec:s0\0")
+        cmds = self.edit.script().splitlines()
+        self.assertEqual(cmds[:5], [
+            "rm /bin/vold",
+            "write /w/vold /bin/vold",
+            "sif /bin/vold mode 0100755",
+            "sif /bin/vold uid 0",
+            "sif /bin/vold gid 2000",
+        ])
+        label = cmds[5].split()[2]
+        self.assertNotEqual(label, self.edit.label)
+        with open(label, "rb") as f:
+            self.assertEqual(f.read(), b"u:object_r:vold_exec:s0\0")
+
     def test_mkdir_is_a_755_dir(self):
         self.edit.mkdir("/lib/rockbox")
         self.assertIn("sif /lib/rockbox mode 040755", self.edit.cmds)
@@ -60,6 +76,20 @@ class ImageEditScript(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VoldPatch(unittest.TestCase):
+    """The ROM swaps vold's LUNs so the card is the first USB drive."""
+
+    def test_patches_vold_with_its_stock_attributes(self):
+        self.assertEqual(build_rom.VOLD, "/bin/vold")
+        self.assertEqual(build_rom.VOLD_ATTRS, {
+            "mode": 0o100755, "gid": 2000, "label": b"u:object_r:vold_exec:s0\0"})
+
+    def test_patched_hash_is_not_the_stock_one(self):
+        import patch_vold
+        self.assertEqual(len(build_rom.VOLD_PATCHED_SHA256), 64)
+        self.assertNotEqual(build_rom.VOLD_PATCHED_SHA256, patch_vold.ORIG_SHA256)
 
 
 class AddResources(unittest.TestCase):
@@ -122,3 +152,8 @@ class FirstBootDefaults(unittest.TestCase):
         self.assertEqual(self.cfg["playlist catalog directory"],
                          "/sdcard/Rekordbox Playlists")
         self.assertEqual(self.cfg["sort playlists"], "oldest")
+
+    def test_database_scans_only_the_card(self):
+        # stock Rockbox on Android scans /sdcard, the Y2's internal storage
+        self.assertEqual(self.cfg["database scan paths"], "/storage/sdcard1")
+        self.assertNotIn("database path", self.cfg)  # stays internal, card untouched

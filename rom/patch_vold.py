@@ -46,11 +46,18 @@ def patch(orig, sites=SITES):
     return bytes(data)
 
 
+def patch_checked(orig):
+    """patch(orig), but only for the vold the sites were found in (stock 3.2.1
+    has the same one as Y2-Rockbox V2.5); ValueError for any other."""
+    got = hashlib.sha256(orig).hexdigest()
+    if got != ORIG_SHA256:
+        raise ValueError(f"unexpected vold (sha256 {got}); find the LUN sites again")
+    return patch(orig)
+
+
 def main():
     src, dst = sys.argv[1:3]
-    orig = open(src, "rb").read()
-    assert hashlib.sha256(orig).hexdigest() == ORIG_SHA256, "unexpected vold"
-    data = patch(orig)
+    data = patch_checked(open(src, "rb").read())
 
     with open(dst, "wb") as f:
         f.write(data)

@@ -19,6 +19,9 @@ What it changes in the stock system image:
    fork looks there when it has no app library folder; see apps/codecs.c).
 3. Removes the stock launcher, so Rockbox is the only home screen.
 4. Copies the overlay (rom/overlay/system) over /system: key layouts so far.
+   Patches vold so a USB host sees the microSD as its first drive (LUN 0)
+   and internal storage second (rom/patch_vold.py). Car stereos and some
+   DJ players only read the first drive.
 5. With --adb, a test build with root ADB on, which stock has off. Not for
    release. boot.img's default.prop turns ADB on at boot, and init.rc turns
    on the USB debugging setting once Android is up, since the stock framework
@@ -30,6 +33,7 @@ of the old signatures. Flashing only system.img over an existing install
 would leave Android refusing the re-signed apps.
 """
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -39,6 +43,7 @@ import zipfile
 
 import boot_image
 import package_rom
+import patch_vold
 
 BUILD_TOOLS = "/opt/sdk/build-tools/28.0.3"
 LABEL = b"u:object_r:system_file:s0\0"   # every file in the stock image has it
@@ -48,6 +53,10 @@ ROCKBOX_APK = "/priv-app/org.rockbox.apk"
 ROCKBOX_LIB = "/lib/librockbox.so"
 ROCKBOX_LIBDIR = "/lib/rockbox"
 BOOTANIMATION = "/media/bootanimation.zip"
+VOLD = "/bin/vold"
+VOLD_ATTRS = {"mode": 0o100755, "gid": 2000,   # as in the stock image
+              "label": b"u:object_r:vold_exec:s0\0"}
+VOLD_PATCHED_SHA256 = "9fc8aa2fbc25e2ea71306fbdaee619c720cfa432ba881b330b9960687d351fee"
 RESOURCE_PREFIX = "sdcard/"   # where libmisc.so keeps the .rockbox tree
 HERE = os.path.dirname(os.path.abspath(__file__))
 THEME_TREE = os.path.join(HERE, "..", "themes", "rockbox")
@@ -149,24 +158,33 @@ class ImageEdit:
 
     def __init__(self, workdir):
         self.cmds = []
-        self.label = os.path.join(workdir, "selinux-label")
-        with open(self.label, "wb") as f:
-            f.write(LABEL)
+        self.workdir = workdir
+        self.labels = {}
+        self.label = self._label_file(LABEL)
 
-    def _attrs(self, path, mode):
+    def _label_file(self, label):
+        if label not in self.labels:
+            name = "selinux-label" + (f"-{len(self.labels)}" if self.labels else "")
+            path = os.path.join(self.workdir, name)
+            with open(path, "wb") as f:
+                f.write(label)
+            self.labels[label] = path
+        return self.labels[label]
+
+    def _attrs(self, path, mode, gid=0, label=LABEL):
         self.cmds += [f"sif {path} mode 0{mode:o}", f"sif {path} uid 0",
-                      f"sif {path} gid 0",
-                      f"ea_set -f {self.label} {path} security.selinux"]
+                      f"sif {path} gid {gid}",
+                      f"ea_set -f {self._label_file(label)} {path} security.selinux"]
 
     def mkdir(self, path):
         self.cmds.append(f"mkdir {path}")
         self._attrs(path, 0o040755)
 
-    def put(self, path, local, replace=False):
+    def put(self, path, local, replace=False, mode=0o100644, gid=0, label=LABEL):
         if replace:
             self.cmds.append(f"rm {path}")
         self.cmds.append(f"write {local} {path}")
-        self._attrs(path, 0o100644)
+        self._attrs(path, mode, gid, label)
 
     def remove(self, path):
         self.cmds.append(f"rm {path}")
@@ -209,6 +227,11 @@ def add_resources(src, dst, tree, extra):
                     zout.writestr(d, b"")
                     have.add(d)
             zout.write(local, name)
+
+
+def sha256_of(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def exists(img, path):
@@ -310,6 +333,18 @@ def main():
             edit.put(f"{rel}/{fn}", os.path.join(dirpath, fn),
                      replace=exists(img, f"{rel}/{fn}"))
 
+    # vold: the card as the first USB drive
+    vold = os.path.join(work, "vold")
+    run("debugfs", "-R", f"dump {VOLD} {vold}", img)
+    with open(vold, "rb") as f:
+        try:
+            data = patch_vold.patch_checked(f.read())
+        except ValueError as e:
+            sys.exit(f"{VOLD}: {e}")
+    with open(vold + ".patched", "wb") as f:
+        f.write(data)
+    edit.put(VOLD, vold + ".patched", replace=True, **VOLD_ATTRS)
+
     script = os.path.join(work, "debugfs.cmds")
     with open(script, "w") as f:
         f.write(edit.script())
@@ -329,6 +364,9 @@ def main():
             sys.exit(f"{path} missing from the built image")
     if exists(img, STOCK_LAUNCHER):
         sys.exit(f"{STOCK_LAUNCHER} still in the built image")
+    run("debugfs", "-R", f"dump {VOLD} {vold}.check", img)
+    if sha256_of(vold + ".check") != VOLD_PATCHED_SHA256:
+        sys.exit(f"{VOLD} in the built image isn't the patched one")
     if a.adb:
         boot = os.path.join(rom, "boot.img")
         with open(a.adb_from, "rb") as f:

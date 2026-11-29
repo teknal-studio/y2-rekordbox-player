@@ -38,7 +38,8 @@ The project is moving to a new base. It used to build on SPYCE's Y2-Rockbox V2.5
 - The MacClassic-Dark theme is the default. Its volume bar shows for 6 seconds after a volume change.
 - iPod-style controls: Back navigates, Previous/Next always change track, Play/Pause works on every screen, holding Centre opens the context menu.
 - rekordbox playlists in rekordbox order, with folders, and titles in playlist lists.
-- USB disk mode: plugged into a CDJ-3000 or a computer, the Y2 shares its storage by itself and shows a reminder to eject.
+- USB disk mode: plugged into a CDJ-3000 or a computer, the Y2 shares its storage by itself and shows a reminder to eject. The card is the first USB drive and internal storage the second, so car stereos and players that read only the first drive see your music.
+- The Rockbox database (browse by Artist, Album, Genre) indexes the card only; its files stay on internal storage. Build it once with Settings → General Settings → Database → Initialize Now.
 
 **Still to do:**
 
