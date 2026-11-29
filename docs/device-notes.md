@@ -7,7 +7,7 @@ Results from one Innioasis Y2 (stock firmware FM_3.2.4, MT6582, Android 4.4.2) w
 - Stock and Y2-Rockbox present pure USB mass storage (`0BB4:0001`), no ADB, with two LUNs: LUN 0 is internal storage (5.9 GB FAT32, no partition table), LUN 1 is the microSD as a whole disk (MBR).
 - Works as a rekordbox device on a CDJ-3000, over Pro DJ Link, and on an OPUS-QUAD.
 - Did not work on one XDJ-RX3 at a venue. Not reproduced. Pioneer says its players read only the first partition, so the card being LUN 1 is the main suspect. AlphaTheta lists exFAT as supported on the XDJ-RX3 (a forum post says from firmware 1.11).
-- `rom/patch_vold.py` makes the card LUN 0 and internal storage LUN 1 (the ROM build applies it; stock 3.2.1 has the same vold as Y2-Rockbox V2.5). The kernel fixes the LUN count at two, so a second slot remains.
+- `rom/patch_vold.py` makes the card LUN 0 and internal storage LUN 1 (the ROM build applies it; stock 3.2.1 has the same vold as Y2-Rockbox V2.5). Stock 3.2.1's init.rc starts `/system/xbin/vold`, not `/system/bin/vold`, so the build patches both; patching only `/system/bin/vold` changed nothing. vold gives LUN 0 to the volume whose mount point equals `EXTERNAL_STORAGE` (`/storage/sdcard0`, internal), and the patch inverts that. The kernel fixes the LUN count at two, so a second slot remains.
 - The CDJ writes to the card: `export.pdb` grew from 774,144 to 790,528 bytes after use and still parses.
 - macOS writes `._` files on exFAT and FAT. Removing them changes folder times, which matters for playlist order (see below).
 

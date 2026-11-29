@@ -53,9 +53,15 @@ ROCKBOX_APK = "/priv-app/org.rockbox.apk"
 ROCKBOX_LIB = "/lib/librockbox.so"
 ROCKBOX_LIBDIR = "/lib/rockbox"
 BOOTANIMATION = "/media/bootanimation.zip"
-VOLD = "/bin/vold"
-VOLD_ATTRS = {"mode": 0o100755, "gid": 2000,   # as in the stock image
-              "label": b"u:object_r:vold_exec:s0\0"}
+# stock 3.2.1's init.rc runs /system/xbin/vold; /system/bin/vold is the same
+# binary (the SPYCE base ran that one). Both get the patch, each keeping its
+# stock mode, group and label.
+VOLDS = {
+    "/xbin/vold": {"mode": 0o100755, "gid": 2000,
+                   "label": b"u:object_r:system_file:s0\0"},
+    "/bin/vold": {"mode": 0o100755, "gid": 2000,
+                  "label": b"u:object_r:vold_exec:s0\0"},
+}
 VOLD_PATCHED_SHA256 = "9fc8aa2fbc25e2ea71306fbdaee619c720cfa432ba881b330b9960687d351fee"
 RESOURCE_PREFIX = "sdcard/"   # where libmisc.so keeps the .rockbox tree
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -334,16 +340,17 @@ def main():
                      replace=exists(img, f"{rel}/{fn}"))
 
     # vold: the card as the first USB drive
-    vold = os.path.join(work, "vold")
-    run("debugfs", "-R", f"dump {VOLD} {vold}", img)
-    with open(vold, "rb") as f:
-        try:
-            data = patch_vold.patch_checked(f.read())
-        except ValueError as e:
-            sys.exit(f"{VOLD}: {e}")
-    with open(vold + ".patched", "wb") as f:
-        f.write(data)
-    edit.put(VOLD, vold + ".patched", replace=True, **VOLD_ATTRS)
+    for path, attrs in VOLDS.items():
+        vold = os.path.join(work, path.strip("/").replace("/", "__"))
+        run("debugfs", "-R", f"dump {path} {vold}", img)
+        with open(vold, "rb") as f:
+            try:
+                data = patch_vold.patch_checked(f.read())
+            except ValueError as e:
+                sys.exit(f"{path}: {e}")
+        with open(vold + ".patched", "wb") as f:
+            f.write(data)
+        edit.put(path, vold + ".patched", replace=True, **attrs)
 
     script = os.path.join(work, "debugfs.cmds")
     with open(script, "w") as f:
@@ -364,9 +371,11 @@ def main():
             sys.exit(f"{path} missing from the built image")
     if exists(img, STOCK_LAUNCHER):
         sys.exit(f"{STOCK_LAUNCHER} still in the built image")
-    run("debugfs", "-R", f"dump {VOLD} {vold}.check", img)
-    if sha256_of(vold + ".check") != VOLD_PATCHED_SHA256:
-        sys.exit(f"{VOLD} in the built image isn't the patched one")
+    for path in VOLDS:
+        check = os.path.join(work, path.strip("/").replace("/", "__") + ".check")
+        run("debugfs", "-R", f"dump {path} {check}", img)
+        if sha256_of(check) != VOLD_PATCHED_SHA256:
+            sys.exit(f"{path} in the built image isn't the patched one")
     if a.adb:
         boot = os.path.join(rom, "boot.img")
         with open(a.adb_from, "rb") as f:

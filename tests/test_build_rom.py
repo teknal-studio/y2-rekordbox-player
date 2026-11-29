@@ -81,10 +81,15 @@ if __name__ == "__main__":
 class VoldPatch(unittest.TestCase):
     """The ROM swaps vold's LUNs so the card is the first USB drive."""
 
-    def test_patches_vold_with_its_stock_attributes(self):
-        self.assertEqual(build_rom.VOLD, "/bin/vold")
-        self.assertEqual(build_rom.VOLD_ATTRS, {
-            "mode": 0o100755, "gid": 2000, "label": b"u:object_r:vold_exec:s0\0"})
+    def test_patches_both_volds_with_their_stock_attributes(self):
+        # stock 3.2.1's init.rc runs /system/xbin/vold; /system/bin/vold is
+        # the same binary, which the SPYCE base ran
+        self.assertEqual(build_rom.VOLDS, {
+            "/xbin/vold": {"mode": 0o100755, "gid": 2000,
+                           "label": b"u:object_r:system_file:s0\0"},
+            "/bin/vold": {"mode": 0o100755, "gid": 2000,
+                          "label": b"u:object_r:vold_exec:s0\0"},
+        })
 
     def test_patched_hash_is_not_the_stock_one(self):
         import patch_vold
