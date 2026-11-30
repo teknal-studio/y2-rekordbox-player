@@ -42,6 +42,29 @@ Titles come from file tags, not from rekordbox, so titles edited only in rekordb
 
 The launch guard fix can't be triggered on demand. Look for `staleRouteRecovered=true` in the marker log to see it act.
 
+## Hold
+
+Hold (spec `docs/superpowers/specs/2026-11-29-hold-design.md`) lives in the
+Android layer of the fork. `Y2Hold.java` decides, `Y2HoldOverlay.java`
+draws and buzzes. Every button event for Rockbox goes through
+`RockboxFramebuffer.buttonHandler`/`buttonHandlerRepeat`, now Java wrappers
+around the natives. That includes the media button broadcasts that carry
+the wheel with the screen off. So one gate covers all of them.
+
+Back never reaches Rockbox while it's down. Java hands over each whole
+press on release through `nativeBackPress`:
+
+- a short press is `BUTTON_MENU` then `BUTTON_MENU|BUTTON_REL`;
+- a long press (0.3 to 1 s) adds `BUTTON_MENU|BUTTON_REPEAT` between the two.
+
+So in lists, Back acts on release rather than on press. The theme's padlock
+is MacClassic-Dark's own `%?mh` slot, which `nativeSetHold` feeds. Hold is
+not remembered: a new Rockbox process (reboot, disk mode) starts with it
+off.
+
+Not yet checked on the device: whether Back reaches the app with the
+screen off.
+
 ## Flashing
 
 - The Innioasis Updater flashes a full ROM over a plain plug-in (no buttons): it drives mtkclient with the Y2 preloader and `MTK_AllInOne_DA.bin`. Take the card out first. After "Flash Complete", unplug, press the pinhole once, then power on.
