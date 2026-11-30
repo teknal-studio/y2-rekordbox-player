@@ -37,5 +37,21 @@ class HoldNativeTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout)
 
 
+class GenericPortTest(unittest.TestCase):
+    """The rename to nativeButtonHandler is the Y2's (its Java wraps the
+    natives); the generic Android port's Java still binds buttonHandler,
+    which button-android.c must keep defining."""
+
+    def test_generic_port_keeps_its_jni_name(self):
+        java = os.path.join(ROOT, 'rockbox', 'android', 'generic', 'src', 'org', 'rockbox',
+                            'RockboxFramebuffer.java')
+        c = os.path.join(ROOT, 'rockbox', 'firmware', 'target', 'hosted', 'android',
+                         'button-android.c')
+        with open(java) as f:
+            self.assertIn('native static boolean buttonHandler(', f.read())
+        with open(c) as f:
+            self.assertIn('Java_org_rockbox_RockboxFramebuffer_buttonHandler(', f.read())
+
+
 if __name__ == '__main__':
     unittest.main()

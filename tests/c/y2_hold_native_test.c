@@ -23,6 +23,8 @@ static unsigned posted[16];
 static int nposted, ready_waits, poweroff_resets;
 
 static void button_queue_post(long id, long data) { (void)data; posted[nposted++] = (unsigned)id; }
+static bool ready = true;
+bool is_rockbox_ready(void) { return ready; }
 static void wait_rockbox_ready(void) { ready_waits++; }
 static void reset_poweroff_timer(void) { poweroff_resets++; }
 
@@ -56,6 +58,19 @@ int main(void)
     CHECK(nposted == 1 && posted[0] == BUTTON_REDRAW, "turning hold on repaints");
     Java_org_rockbox_RockboxFramebuffer_nativeSetHold(NULL, NULL, false);
     CHECK(!y2_hold_active(), "hold off is kept");
+
+    /* Before Rockbox runs (its start postponed for disk mode or a playlist
+     * sync), waiting would block Android's main thread, and the broadcasts
+     * that start Rockbox with it: a Back press then is dropped. */
+    ready = false;
+    nposted = 0;
+    ready_waits = 0;
+    Java_org_rockbox_RockboxFramebuffer_nativeBackPress(NULL, NULL, true);
+    CHECK(nposted == 0 && ready_waits == 0,
+          "a Back press before Rockbox runs is dropped, without waiting");
+    Java_org_rockbox_RockboxFramebuffer_nativeSetHold(NULL, NULL, true);
+    CHECK(y2_hold_active() && nposted == 0,
+          "hold before Rockbox runs is kept, with no repaint posted");
 
     return failures != 0;
 }
