@@ -37,7 +37,9 @@ Rockbox isn't running in disk mode.
 
 ## Anti-goals
 
-- Back must still work as today for short presses, with no lag on a tap.
+- Back must still work as today for short presses. (In lists it now acts on
+  release rather than on press: the length of a tap, about a tenth of a
+  second.)
 - A press made under hold must never reach Rockbox, not even as idle
   activity (so pocket presses can't keep the Y2 from auto-powering off).
 - A hold started by mistake must be escapable without side effects.
@@ -64,7 +66,7 @@ Back timing, measured from the press, all handled in Java:
 | Let go at       | What Rockbox gets                                    |
 |-----------------|------------------------------------------------------|
 | under 0.3 s     | a normal Back press (as today)                       |
-| 0.3 s to 1 s    | a long press, delivered on release: main menu in Now Playing, quick screen in lists, and so on, as today's Back hold does |
+| 0.3 s to 1 s    | a long press, delivered on release: main menu in Now Playing; in lists, up one level, as today's Back hold does |
 | 1 s to 4 s      | nothing (the ring was showing: cancel)               |
 | held to 4 s     | nothing; hold toggles at the 4 s mark                |
 
@@ -107,8 +109,9 @@ The message is the same box without the ring: "HOLD ACTIVE" and, smaller,
 - The message says "Back", not "Menu".
 - Buzz: one short pulse through the existing vibration path, at the
   toggle only.
-- The lock icon: a small padlock in the status bar using `%mh`, matching
-  the theme's other status icons.
+- The lock icon: MacClassic-Dark already has a padlock slot (`hold.bmp`,
+  `%?mh`) on Now Playing; making `%mh` report hold is enough. The lists
+  have no status bar in this theme, so it shows on Now Playing only.
 
 ## Left to the builder
 
