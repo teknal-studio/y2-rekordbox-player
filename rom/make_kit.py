@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Make the release kit: what turns Innioasis's stock firmware into our ROM.
+
+usage: make_kit.py --stock DIR --rom ZIP --stock-zip ZIP
+                   --version V --tag T --out DIR
+
+The kit is what a release publishes, and what the desktop installer
+(teknal-studio/y2-installer) downloads. It holds no firmware:
+
+  NAME.patch     one for each ROM file that differs from the stock file. A
+                 patch is a zstd stream that uses the stock file as its
+                 dictionary (zstd --patch-from), so data the stock file
+                 already has is copied from it, wherever it moved to, and
+                 the patch carries only what the build added or changed.
+  manifest.json  the files to flash with their SHA-256s, which stock
+                 firmware the patches apply to, and where the boot animation
+                 sits in system.img (from build_rom.py's ZIP.info.json).
+
+A patch bigger than its ceiling stops the release: it would mean vendor data
+got into it. Needs the zstd command-line tool, 1.5 or newer.
+"""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+import package_rom
+
+SCHEMA = 1
+REPO = "teknal-studio/y2-rekordbox-player"
+STOCK_URL = ("https://github.com/y1-community/y1-stock-rom/releases/download/"
+             "3.2.1/rom_y2.zip")
+# measured 2026-11-30: system.img's patch is 32 MB (Rockbox is 16 MB of it),
+# logo.bin's 7 kB
+CEILINGS = {"system.img": 48 * 2**20}
+DEFAULT_CEILING = 2**20
+LONG = "--long=31"  # a window big enough to reach anywhere in system.img
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def zstd(*args):
+    try:
+        subprocess.run(["zstd", "-q", "-f", *args], check=True)
+    except FileNotFoundError:
+        sys.exit("make_kit.py needs the zstd command-line tool")
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"zstd failed: {e}")
+
+
+def make_patch(stock, new, out):
+    """Write the patch that turns stock into new, and prove it does."""
+    zstd(f"--patch-from={stock}", LONG, "-19", new, "-o", out)
+    with tempfile.TemporaryDirectory() as tmp:
+        back = os.path.join(tmp, "back")
+        zstd("-d", f"--patch-from={stock}", LONG, out, "-o", back)
+        if sha256_of(back) != sha256_of(new):
+            sys.exit(f"the patch for {new} doesn't rebuild it")
+
+
+def build(stock_dir, rom_dir, info, version, tag, out_dir,
+          stock_zip_sha256, stock_zip_size):
+    """Write the patches and manifest.json into out_dir; return the manifest."""
+    with open(os.path.join(rom_dir, package_rom.SCATTER)) as f:
+        names = [package_rom.SCATTER] + package_rom.download_files(f.read())
+    for folder in (stock_dir, rom_dir):
+        missing = [n for n in names if not os.path.isfile(os.path.join(folder, n))]
+        if missing:
+            sys.exit(f"{folder} is missing {missing}")
+    os.makedirs(out_dir, exist_ok=True)
+    files = []
+    for name in names:
+        stock, new = os.path.join(stock_dir, name), os.path.join(rom_dir, name)
+        entry = {"name": name, "size": os.path.getsize(new), "sha256": sha256_of(new)}
+        stock_sha = sha256_of(stock)
+        if stock_sha != entry["sha256"]:
+            patch = name + ".patch"
+            path = os.path.join(out_dir, patch)
+            make_patch(stock, new, path)
+            size = os.path.getsize(path)
+            ceiling = CEILINGS.get(name, DEFAULT_CEILING)
+            if size > ceiling:
+                os.remove(path)
+                sys.exit(f"the patch for {name} is {size} bytes, over its "
+                         f"{ceiling} ceiling: it may be carrying vendor data")
+            entry["stock_sha256"] = stock_sha
+            entry["patch"] = {"name": patch, "size": size, "sha256": sha256_of(path)}
+        files.append(entry)
+    manifest = {
+        "schema": SCHEMA,
+        "kit_version": version,
+        "source": {"repo": REPO, "tag": tag},
+        "stock": {"url": STOCK_URL, "sha256": stock_zip_sha256,
+                  "size": stock_zip_size},
+        "scatter": package_rom.SCATTER,
+        "files": files,
+        "bootanimation": info["bootanimation"],
+    }
+    with open(os.path.join(out_dir, "manifest.json"), "w") as f:
+        json.dump(manifest, f, indent=1)
+        f.write("\n")
+    return manifest
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--stock", required=True, help="the stock firmware, unzipped")
+    ap.add_argument("--rom", required=True,
+                    help="the built rom_y2.zip (its .info.json sits beside it)")
+    ap.add_argument("--stock-zip", required=True,
+                    help="the stock rom_y2.zip as downloaded, for its SHA-256")
+    ap.add_argument("--version", required=True, help="kit version, like 1.0.0")
+    ap.add_argument("--tag", required=True, help="the git tag it was built from")
+    ap.add_argument("--out", required=True, help="folder for the kit")
+    a = ap.parse_args()
+    try:
+        with open(a.rom + ".info.json") as f:
+            info = json.load(f)
+    except FileNotFoundError:
+        sys.exit(f"no {a.rom}.info.json: build the ROM with a boot splash")
+    with tempfile.TemporaryDirectory() as rom_dir:
+        with zipfile.ZipFile(a.rom) as z:
+            z.extractall(rom_dir)
+        manifest = build(a.stock, rom_dir, info, a.version, a.tag, a.out,
+                         sha256_of(a.stock_zip), os.path.getsize(a.stock_zip))
+    for f in manifest["files"]:
+        if "patch" in f:
+            print(f"{f['patch']['size']:>10} bytes  {f['patch']['name']}")
+    print(f"kit {a.version} in {a.out}")
+
+
+if __name__ == "__main__":
+    main()
