@@ -241,10 +241,11 @@ class StoreTest(unittest.TestCase):
 
 
 
-class DiskModeWaitsForSyncTest(unittest.TestCase):
-    """Sharing the storage over USB ends the process, so it must not start
-    while a playlist sync reads the card or swaps the tree. These classes
-    need Android, so the wiring is checked in the source."""
+class SyncWiringTest(unittest.TestCase):
+    """How the sync fits with disk mode and its screen. These classes need
+    Android, so the wiring is checked in the source. Sharing the storage
+    over USB ends the process, so it must not start while a playlist sync
+    reads the card or swaps the tree."""
     SRC = os.path.join(ROOT, 'rockbox', 'android', 'y1', 'src', 'org', 'rockbox')
 
     def method(self, cls, name):
@@ -269,6 +270,20 @@ class DiskModeWaitsForSyncTest(unittest.TestCase):
     def test_sync_end_retries_the_share(self):
         self.assertIn('Y2DiskMode.retryShare()',
                       self.method('Y2PlaylistSync', 'private void restartRockbox()'))
+
+
+    def test_failure_screen_goes_before_rockbox_comes_back(self):
+        # It swallows every key: left up, Rockbox runs behind it unusable.
+        finish = self.method('Y2PlaylistSync', 'private void finish(boolean ok)')
+        failed = finish[finish.index('Y2PlaylistSyncActivity.failed()'):]
+        self.assertIn('Y2PlaylistSyncActivity.hide()', failed)
+        self.assertLess(failed.index('Y2PlaylistSyncActivity.hide()'),
+                        failed.index('restartRockbox()'))
+
+    def test_a_hidden_screen_that_comes_up_late_closes(self):
+        create = self.method('Y2PlaylistSyncActivity', 'protected void onCreate(')
+        self.assertIn('hidden', create)
+        self.assertIn('finish()', create)
 
 
 if __name__ == '__main__':
