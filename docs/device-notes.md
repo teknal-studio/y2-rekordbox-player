@@ -26,7 +26,14 @@ Results from one Innioasis Y2 (stock firmware FM_3.2.4, MT6582, Android 4.4.2) w
 
 - After a new rekordbox export, regenerate and restamp. The goal is to read `export.pdb` on the device instead, so a plain rekordbox sync is enough.
 
-## Rockbox fixes in this repo
+## Fixes from the old SPYCE build
+
+The old build patched SPYCE's V2.5 source with these. That build is gone
+(`git log -- build/patches` has the patches). The fork's `y2` branch
+carries the AIFF, folder and title fixes (commit `7f78b163ea`). The new
+base handles volume keys in Java and storage in its own disk mode code
+(`Y2DiskMode`, `RockboxService`), so the launch, volume and storage
+patches were not carried over as they were.
 
 | Patch | Problem | Fix |
 |---|---|---|
@@ -62,8 +69,23 @@ is MacClassic-Dark's own `%?mh` slot, which `nativeSetHold` feeds. Hold is
 not remembered: a new Rockbox process (reboot, disk mode) starts with it
 off.
 
-Not yet checked on the device: whether Back reaches the app with the
-screen off.
+Checked on the device (2026-11-30): locking, unlocking, cancelling,
+the blocked message and the padlock all work as designed. With the screen
+off, some presses were missed; the logs had rolled over before they could
+be read, so the cause is open. A hold log (each key and what `Y2Hold` did
+with it) would show whether those presses reach Java at all.
+
+Known small gaps from the code review, left as they are: pressing Power
+during a Back hold still counts the release as a press; a blocked press
+during the unlock ring hides the ring; the static `current` overlay keeps
+its Activity alive; `Y2Hold.on()` is unused.
+
+## Long sessions
+
+Playback ran 1 h 39 min on battery with no drops (2026-11-29). After
+unplugging from a computer, Rockbox came back with its theme and
+playlists. `RockboxService` writes `idle poweroff: 15` into a new
+config: the Y2 turns off after 15 minutes stopped or paused.
 
 ## Flashing
 

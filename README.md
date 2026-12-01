@@ -29,23 +29,22 @@ This code turns your Innioasis Y2 into a mini rekordbox. Browse your rekordbox p
 
 ## Where it stands
 
-The project is moving to a new base. It used to build on SPYCE's Y2-Rockbox V2.5, which is abandoned. It now builds on Innioasis's own Y2 firmware, **Original Software 3.2.1**, with Rockbox from our own fork as the player.
+Feature complete. The project builds on Innioasis's own Y2 firmware, **Original Software 3.2.1**, with Rockbox from our own fork as the player. It used to build on SPYCE's Y2-Rockbox V2.5, which is abandoned.
 
-**Working on the new base** (tested on one Y2, 2026-11-09 to 11-12):
+**What works** (tested on one Y2, 2026-11-09 to 11-30):
 
 - The ROM boots stock 3.2.1 with Rockbox as the home screen, built into the firmware, with the TEKNAL boot logo and spinning record.
 - MP3, FLAC and AIFF play, including AIFF from rekordbox exports.
 - The MacClassic-Dark theme is the default. Its volume bar shows for 6 seconds after a volume change.
 - iPod-style controls: Back navigates, Previous/Next always change track, Play/Pause works on every screen, holding Centre opens the context menu.
-- rekordbox playlists in rekordbox order, with folders, and titles in playlist lists.
+- rekordbox playlists in rekordbox order, with folders, and titles in playlist lists. The Y2 rebuilds them by itself when the card has a new rekordbox export (see [Playlists](#playlists)).
 - USB disk mode: plugged into a CDJ-3000 or a computer, the Y2 shares its storage by itself and shows a reminder to eject. The card is the first USB drive and internal storage the second, for players that read only the first drive.
-- Hold, like an iPod's hold switch: hold Back for 4 seconds to lock the click wheel buttons, and again to unlock them. A ring counts down; let go early to cancel. The volume keys stay live, and a padlock shows on Now Playing. Built, not yet tested on the device.
+- Hold, like an iPod's hold switch: hold Back for 4 seconds to lock the click wheel buttons, and again to unlock them. A ring counts down; let go early to cancel. The volume keys stay live, and a red padlock shows on Now Playing.
 - The Rockbox database (browse by Artist, Album, Genre) indexes the card only; its files stay on internal storage. Build it once with Settings → General Settings → Database → Initialize Now.
 
-**Still to do:**
+- Long sessions: playback ran 1 h 39 min on battery with no drops. The Y2 turns itself off after 15 minutes idle (stopped or paused).
 
-- the Y2 regenerating its playlists from the card's export by itself: built, being tested on the device (`docs/superpowers/plans/2026-11-13-y2-playlist-sync.md`)
-- auto-off behaviour for long gigs
+**Still to do:** a release build tested on a second, factory-fresh Y2.
 
 On the old base, the Y2 worked in USB storage mode on a CDJ-3000, an OPUS-QUAD and over Pro DJ Link.
 
@@ -67,11 +66,12 @@ docker/         the build container (Android NDK and SDK, Java 8, ext4 tools)
 rockbox/        the Rockbox fork (submodule)
 tools/          playlist, card and splash tools
 themes/         the Now Playing theme
-tests/          tests for the build scripts and tools
+tests/          tests for the build scripts, tools, theme and Y2 code
 docs/           device notes, research and plans
+experiments/    one-off research scripts
 keys/           your platform signing key (git-ignored, never commit it)
 sources/        the stock firmware you download (git-ignored)
-build/ patches/ the old SPYCE-based build, to be removed
+build/out/      build output (git-ignored)
 ```
 
 ### Working with the submodule
@@ -143,7 +143,7 @@ That writes `build/out/rom_y2_adb.zip`, with root ADB on. It copies `adbd` from 
 cd tests && python3 -m unittest test_build_rom test_boot_image test_package_rom
 ```
 
-These tests use small synthetic inputs, never firmware or a device dump. The rest of `tests/` covers the playlist tools and the old SPYCE build: `python3 -m unittest discover -s tests -v` runs everything. Those need Pillow and a C compiler, and some skip themselves without the old V2.5 sources.
+These tests use small synthetic inputs, never firmware or a device dump. The rest of `tests/` covers the playlist tools, the theme and the Y2 code in the fork: `python3 -m unittest discover -s tests -v` runs everything. That needs Pillow and a C compiler; the Java tests also need Docker and the build image, and skip themselves without it.
 
 ## Install
 
