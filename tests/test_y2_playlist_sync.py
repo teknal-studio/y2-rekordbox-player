@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 
+from helpers import ROOT
 import java_host
 import pdb_fixture
 import pdb_playlists as pp
@@ -214,6 +215,15 @@ class StoreTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.live + '.new'))
         self.assertFalse(os.path.exists(self.live + '.old'))
 
+    def test_interrupted_swap_keeps_the_old_tree(self):
+        # A run stopped between moving live aside and moving .new in leaves
+        # only .old: a failed rebuild must not delete it.
+        os.rename(self.live, self.live + '.old')
+        before = tree_of(self.live + '.old')
+        r = self.store('--fail-after', '1')
+        self.assertEqual(r.returncode, 1, r.stderr.decode())
+        self.assertEqual(tree_of(self.live), before)
+
     def test_failure_reports_the_reason(self):
         with open(self.pdb, 'wb') as f:
             f.write(pdb_fixture.sample()[:6000])
@@ -228,6 +238,37 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(tree_of(self.live), before)
         self.assertTrue(self.stamp_text().endswith(' failed'))
+
+
+
+class DiskModeWaitsForSyncTest(unittest.TestCase):
+    """Sharing the storage over USB ends the process, so it must not start
+    while a playlist sync reads the card or swaps the tree. These classes
+    need Android, so the wiring is checked in the source."""
+    SRC = os.path.join(ROOT, 'rockbox', 'android', 'y1', 'src', 'org', 'rockbox')
+
+    def method(self, cls, name):
+        with open(os.path.join(self.SRC, cls + '.java')) as f:
+            text = f.read()
+        start = text.index(name)
+        body = text[text.index('{', start):]
+        depth = 0
+        for i, ch in enumerate(body):
+            depth += {'{': 1, '}': -1}.get(ch, 0)
+            if depth == 0:
+                return body[:i + 1]
+        raise AssertionError(f'no end for {name}')
+
+    def test_share_waits_while_a_sync_runs(self):
+        share = self.method('Y2DiskMode', 'private void share()')
+        self.assertIn('Y2PlaylistSync.holdsStart()', share)
+        self.assertLess(share.index('Y2PlaylistSync.holdsStart()'),
+                        share.index('enableUsbMassStorage' if 'enableUsbMassStorage' in share
+                                    else 'exitThen'))
+
+    def test_sync_end_retries_the_share(self):
+        self.assertIn('Y2DiskMode.retryShare()',
+                      self.method('Y2PlaylistSync', 'private void restartRockbox()'))
 
 
 if __name__ == '__main__':

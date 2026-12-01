@@ -52,6 +52,20 @@ class GenericPortTest(unittest.TestCase):
         with open(c) as f:
             self.assertIn('Java_org_rockbox_RockboxFramebuffer_buttonHandler(', f.read())
 
+    def test_generic_port_keeps_its_surface_jni_name(self):
+        # The Y1/Y2 Java wraps nativeSurfaceCreated; the generic port's
+        # Java still binds surfaceCreated, so lcd-android.c needs both.
+        java = os.path.join(ROOT, 'rockbox', 'android', 'generic', 'src', 'org', 'rockbox',
+                            'RockboxFramebuffer.java')
+        c = os.path.join(ROOT, 'rockbox', 'firmware', 'target', 'hosted', 'android',
+                         'lcd-android.c')
+        with open(java) as f:
+            self.assertIn('public native void surfaceCreated(', f.read())
+        with open(c) as f:
+            text = f.read()
+        self.assertIn('Java_org_rockbox_RockboxFramebuffer_surfaceCreated', text)
+        self.assertIn('Java_org_rockbox_RockboxFramebuffer_nativeSurfaceCreated', text)
+
 
 if __name__ == '__main__':
     unittest.main()
