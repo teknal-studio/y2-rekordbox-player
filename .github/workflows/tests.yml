@@ -16,5 +16,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install pillow
-      # The patch and ROM tests skip here: they need the V2.5 release files.
+      # The Java tests skip here: they need the y2-rockbox-build image.
       - run: python3 -m unittest discover -s tests -v

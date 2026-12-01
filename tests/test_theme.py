@@ -1,58 +1,15 @@
-"""Volume keys and the volume bar.
-
-- build/patches/y2dj-volume-keys.patch: the native block, compiled from the
-  patch with tests/c/volume_keys_test.c; and the Java markers.
-- themes/MacClassic-Dark-Y2DJ.wps and tools/install_theme.py.
-"""
+"""The Now Playing theme, themes/MacClassic-Dark-Y2DJ.wps, and
+tools/install_theme.py, which copies it to a mounted Y2 for a try without
+flashing."""
 import os
 import re
-import shutil
-import subprocess
 import tempfile
 import unittest
 
 from helpers import ROOT
-from test_catalog_paths import added, file_sections
 import install_theme
 
-PATCH = os.path.join(ROOT, 'build', 'patches', 'y2dj-volume-keys.patch')
-HARNESS = os.path.join(ROOT, 'tests', 'c', 'volume_keys_test.c')
 THEME = os.path.join(ROOT, 'themes', 'MacClassic-Dark-Y2DJ.wps')
-
-
-def patch_files():
-    with open(PATCH) as f:
-        return file_sections(f.read())
-
-
-@unittest.skipIf(shutil.which('cc') is None, 'needs a C compiler')
-class VolumeKeysNativeTest(unittest.TestCase):
-    def test_volume_keys_are_queued(self):
-        block = added(patch_files()['firmware/target/hosted/android/button-android.c'],
-                      'if (keycode == KEYCODE_VOLUME_UP', 'return true;')
-        block += '    }\n'
-        with tempfile.TemporaryDirectory() as tmp:
-            with open(os.path.join(tmp, 'volume.inc'), 'w') as f:
-                f.write(block)
-            exe = os.path.join(tmp, 'volume_keys_test')
-            r = subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-I', tmp,
-                                '-o', exe, HARNESS], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            r = subprocess.run([exe], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stdout)
-            self.assertIn('0 failure(s)', r.stdout)
-
-
-class VolumeKeysJavaTest(unittest.TestCase):
-    def test_markers_log_where_a_key_gets_to(self):
-        files = patch_files()
-        activity = '\n'.join(files['android/src/org/rockbox/RockboxActivity.java'])
-        view = '\n'.join(files['android/src/org/rockbox/RockboxFramebuffer.java'])
-        self.assertIn('+import android.view.KeyEvent;', activity)
-        self.assertIn('RockboxVolume:activity', activity)
-        self.assertIn('+        return super.dispatchKeyEvent(event);', activity)
-        self.assertIn('RockboxVolume:view key-down', view)
-        self.assertIn('RockboxVolume:view key-up', view)
 
 
 class ThemeTest(unittest.TestCase):
@@ -61,7 +18,7 @@ class ThemeTest(unittest.TestCase):
             self.wps = f.read()
 
     def test_volume_bar_on_the_right_edge(self):
-        m = re.search(r'^%V\((\d+),(\d+),(\d+),(\d+),-\)\n%pv\(0,0,(\d+),(\d+),vertical\)$',
+        m = re.search(r'^%Vl\(v,(\d+),(\d+),(\d+),(\d+),-\)\n%pv\(0,0,(\d+),(\d+),vertical\)$',
                       self.wps, re.M)
         self.assertIsNotNone(m, 'no vertical volume bar')
         x, y, w, h, bw, bh = map(int, m.groups())
@@ -69,6 +26,9 @@ class ThemeTest(unittest.TestCase):
         self.assertLessEqual(x + w, 480)          # on screen
         self.assertGreaterEqual(x, 460)           # at the right edge
         self.assertLessEqual(y + h, 276)          # above the progress bar
+
+    def test_volume_bar_shows_for_6_seconds_after_a_change(self):
+        self.assertIn('%?mv(6)<%Vd(v)|>', self.wps)
 
     def test_speaker_icon_is_gone(self):
         self.assertNotIn('volume320.bmp', self.wps)
@@ -131,7 +91,7 @@ class InstallThemeTest(unittest.TestCase):
     def test_writes_the_default_theme_and_cfg(self):
         install_theme.install(self.storage)
         self.assertEqual(self.read('.rockbox', 'wps', 'MacClassic-Dark.wps'), self.theme())
-        self.assertEqual(self.read('y2dj-theme.cfg'), 'wps: /.rockbox/wps/MacClassic-Dark.wps\n')
+        self.assertEqual(self.read('y2dj-theme.cfg'), 'wps: /sdcard/.rockbox/wps/MacClassic-Dark.wps\n')
         # No side copy unless an earlier install made one.
         self.assertFalse(os.path.exists(
             os.path.join(self.storage, '.rockbox', 'wps', 'MacClassic-Dark-Y2DJ.wps')))
