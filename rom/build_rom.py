@@ -266,7 +266,10 @@ def parse_extents(text, block_size):
         sys.exit("debugfs listed no extents")
     ranges, expect = [], 0
     for first, last, phys, _phys_last, length in rows:
-        if first != expect or last - first + 1 != length:
+        if last - first + 1 != length:
+            sys.exit(f"can't read debugfs's extent row for blocks {first}-{last}: "
+                     f"it gives a length of {length}")
+        if first != expect:
             sys.exit(f"the file has a hole at block {expect}")
         ranges.append((phys * block_size, length * block_size))
         expect = last + 1

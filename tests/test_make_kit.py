@@ -179,6 +179,13 @@ class MakeKitTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.build()
 
+    def test_refuses_an_out_folder_that_already_holds_files(self):
+        os.mkdir(self.out_dir)
+        self.write(self.out_dir, "boot.img.patch", b"from an earlier kit")
+        with self.assertRaises(SystemExit) as e:
+            self.build()
+        self.assertIn("empty", str(e.exception))
+
     def test_only_patches_and_manifest_are_written(self):
         self.build()
         self.assertEqual(sorted(os.listdir(self.out_dir)),

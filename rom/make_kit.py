@@ -97,6 +97,8 @@ def build(stock_dir, rom_dir, info, version, tag, out_dir,
         if missing:
             sys.exit(f"{folder} is missing {missing}")
     os.makedirs(out_dir, exist_ok=True)
+    if os.listdir(out_dir):
+        sys.exit(f"{out_dir} isn't empty: a kit goes in a folder of its own")
     files = []
     for name in names:
         stock, new = os.path.join(stock_dir, name), os.path.join(rom_dir, name)

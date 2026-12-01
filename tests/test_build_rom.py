@@ -200,6 +200,13 @@ class Extents(unittest.TestCase):
             build_rom.parse_extents(EXTENTS_HOLE, 4096)
         self.assertIn("hole", str(e.exception))
 
+    def test_a_row_whose_length_disagrees_is_not_called_a_hole(self):
+        bad = " 0/ 0   1/  1     0 -     9  32767 -  32776     12 \n"
+        with self.assertRaises(SystemExit) as e:
+            build_rom.parse_extents(bad, 4096)
+        self.assertNotIn("hole", str(e.exception))
+        self.assertIn("12", str(e.exception))
+
     def test_rejects_output_with_no_extents(self):
         with self.assertRaises(SystemExit):
             build_rom.parse_extents("debugfs 1.46.5 (30-Dec-2021)\n", 4096)
