@@ -296,7 +296,20 @@ class SyncWiringTest(unittest.TestCase):
         tail = tail[:tail.index('stopSelf();') + len('stopSelf();')]
         self.assertIn('Y2RockboxHandover.handingOver()', tail)
         start = self.method('Y2RockboxHandover', 'static void exitThen(')
-        self.assertIn('handingOver = true', start)
+        self.assertIn('Y2StartGate.SHARED.handOver()', start)
+
+    def test_start_thread_claims_its_start_from_the_gate(self):
+        # Y2StartGate's own tests cover the decisions; here, that the
+        # service and the handover use it.
+        with open(os.path.join(self.SRC, 'RockboxService.java')) as f:
+            text = f.read()
+        self.assertLess(text.index('Y2StartGate.SHARED.prepare();'),
+                        text.index('Thread rb = new Thread('))
+        claim = text.index('Y2StartGate.SHARED.claimStart()')
+        self.assertLess(claim, text.index('main();\n'))
+        self.assertIn('Y2RockboxHandover.startCancelled()', text[claim:claim + 400])
+        self.assertIn('Y2StartGate.SHARED.processUsed()',
+                      self.method('Y2RockboxHandover', 'static boolean endProcess()'))
 
 
 if __name__ == '__main__':
