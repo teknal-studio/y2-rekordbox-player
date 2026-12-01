@@ -286,5 +286,18 @@ class SyncWiringTest(unittest.TestCase):
         self.assertIn('finish()', create)
 
 
+    def test_service_stays_up_while_a_handover_runs(self):
+        # stopSelf ends in System.exit (onDestroy), which would kill the
+        # sync or the share that Rockbox stepped aside for; the handover
+        # ends the process itself (endProcess).
+        with open(os.path.join(self.SRC, 'RockboxService.java')) as f:
+            text = f.read()
+        tail = text[text.index('Y2RockboxHandover.rockboxExited();'):]
+        tail = tail[:tail.index('stopSelf();') + len('stopSelf();')]
+        self.assertIn('Y2RockboxHandover.handingOver()', tail)
+        start = self.method('Y2RockboxHandover', 'static void exitThen(')
+        self.assertIn('handingOver = true', start)
+
+
 if __name__ == '__main__':
     unittest.main()
