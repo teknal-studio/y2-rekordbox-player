@@ -51,7 +51,7 @@ SPLASH=
 if [ -n "$SPLASH_LOGO" ] && [ -f "$SPLASH_LOGO" ]; then
   echo "== boot splash from $SPLASH_LOGO"
   python3 -I tools/make_splash.py "$SPLASH_LOGO" "$OUT/splash" \
-    --stock-logo-bin "$BASE/logo.bin"
+    --stock-logo-bin "$BASE/logo.bin" --pad-to 658280
   SPLASH="/repo/$OUT/splash"
 fi
 in_docker python3 rom/build_rom.py \

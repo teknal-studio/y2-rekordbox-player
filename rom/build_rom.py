@@ -53,6 +53,9 @@ ROCKBOX_APK = "/priv-app/org.rockbox.apk"
 ROCKBOX_LIB = "/lib/librockbox.so"
 ROCKBOX_LIBDIR = "/lib/rockbox"
 BOOTANIMATION = "/media/bootanimation.zip"
+# The desktop app swaps in a user's boot animation by writing over this file
+# in place, so every build's file is the same size: the stock one's.
+BOOTANIMATION_SIZE = 658280
 # stock 3.2.1's init.rc runs /system/xbin/vold; /system/bin/vold is the same
 # binary (the SPYCE base ran that one). Both get the patch, each keeping its
 # stock mode, group and label.
@@ -235,6 +238,17 @@ def add_resources(src, dst, tree, extra):
             zout.write(local, name)
 
 
+def check_splash(folder):
+    """Stop unless the splash folder's boot animation is exactly the slot size
+    (tools/make_splash.py --pad-to)."""
+    path = os.path.join(folder, "bootanimation.zip")
+    size = os.path.getsize(path)
+    if size != BOOTANIMATION_SIZE:
+        sys.exit(f"{path} is {size} bytes; the boot animation must be exactly "
+                 f"{BOOTANIMATION_SIZE} (make_splash.py --pad-to "
+                 f"{BOOTANIMATION_SIZE}; a smaller or simpler logo if it's too big)")
+
+
 def sha256_of(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
@@ -279,6 +293,7 @@ def main():
     img = os.path.join(rom, "system.img")
     edit = ImageEdit(work)
     if a.splash:
+        check_splash(a.splash)
         shutil.copyfile(os.path.join(a.splash, "logo.bin"), os.path.join(rom, "logo.bin"))
         edit.put(BOOTANIMATION, os.path.join(a.splash, "bootanimation.zip"),
                  replace=exists(img, BOOTANIMATION))

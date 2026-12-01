@@ -162,3 +162,29 @@ class FirstBootDefaults(unittest.TestCase):
         # stock Rockbox on Android scans /sdcard, the Y2's internal storage
         self.assertEqual(self.cfg["database scan paths"], "/storage/sdcard1")
         self.assertNotIn("database path", self.cfg)  # stays internal, card untouched
+
+
+class CheckSplash(unittest.TestCase):
+    """The app replaces the boot animation in place, so its size is fixed."""
+
+    def _folder(self, size):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, "bootanimation.zip"), "wb") as f:
+            f.write(b"\0" * size)
+        return tmp.name
+
+    def test_slot_size_is_the_stock_files(self):
+        self.assertEqual(build_rom.BOOTANIMATION_SIZE, 658280)
+
+    def test_accepts_the_exact_size(self):
+        build_rom.check_splash(self._folder(658280))
+
+    def test_rejects_a_smaller_animation(self):
+        with self.assertRaises(SystemExit) as e:
+            build_rom.check_splash(self._folder(658279))
+        self.assertIn("658280", str(e.exception))
+
+    def test_rejects_a_bigger_animation(self):
+        with self.assertRaises(SystemExit):
+            build_rom.check_splash(self._folder(658281))
