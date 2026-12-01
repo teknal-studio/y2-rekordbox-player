@@ -116,7 +116,9 @@ def write_zip(frames, path, width, height, fps, quality, pad_to=0):
             for i, data in enumerate(jpegs):
                 z.writestr(f'part0/{i:05d}.jpg', data)
             if pad is not None:
-                z.writestr(PAD_NAME, b'\0' * pad)
+                # not zeros: debugfs stores an all-zero block as a hole, and
+                # the desktop app needs every block of this file to exist
+                z.writestr(PAD_NAME, b'\xff' * pad)
         return os.path.getsize(path)
 
     size = build(None)

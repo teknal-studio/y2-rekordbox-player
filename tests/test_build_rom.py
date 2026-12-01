@@ -164,6 +164,66 @@ class FirstBootDefaults(unittest.TestCase):
         self.assertNotIn("database path", self.cfg)  # stays internal, card untouched
 
 
+EXTENTS = """\
+debugfs 1.46.5 (30-Dec-2021)
+Level Entries       Logical        Physical Length Flags
+ 0/ 1   1/  1     0 -   160   9000              161
+ 1/ 1   1/  2     0 -    99  12000 -  12099    100
+ 1/ 1   2/  2   100 -   160  20000 -  20060     61
+"""
+# as debugfs printed it for a 63-block file in a built system.img
+EXTENTS_FLAT = """\
+debugfs 1.46.5 (30-Dec-2021)
+Level Entries       Logical        Physical Length Flags
+ 0/ 0   1/  2     0 -     0  32767 -  32767      1
+ 0/ 0   2/  2     1 -    62  63650 -  63711     62
+"""
+EXTENTS_HOLE = """\
+Level Entries       Logical        Physical Length Flags
+ 0/ 0   1/  2     0 -     9  32767 -  32776     10
+ 0/ 0   2/  2    20 -    29  63650 -  63659     10
+"""
+
+
+class Extents(unittest.TestCase):
+    def test_leaf_rows_in_file_order_as_bytes(self):
+        self.assertEqual(build_rom.parse_extents(EXTENTS, 4096),
+                         [(12000 * 4096, 100 * 4096), (20000 * 4096, 61 * 4096)])
+
+    def test_single_block_extent(self):
+        self.assertEqual(build_rom.parse_extents(EXTENTS_FLAT, 4096),
+                         [(32767 * 4096, 4096), (63650 * 4096, 62 * 4096)])
+
+    def test_rejects_a_file_with_a_hole(self):
+        with self.assertRaises(SystemExit) as e:
+            build_rom.parse_extents(EXTENTS_HOLE, 4096)
+        self.assertIn("hole", str(e.exception))
+
+    def test_rejects_output_with_no_extents(self):
+        with self.assertRaises(SystemExit):
+            build_rom.parse_extents("debugfs 1.46.5 (30-Dec-2021)\n", 4096)
+
+    def test_clips_the_last_range_to_the_file_size(self):
+        r = build_rom.clip_ranges([(4096, 8192), (40960, 4096)], 8192 + 10)
+        self.assertEqual(r, [(4096, 8192), (40960, 10)])
+
+    def test_rejects_ranges_shorter_than_the_file(self):
+        with self.assertRaises(SystemExit):
+            build_rom.clip_ranges([(4096, 4096)], 5000)
+
+    def test_reads_ranges_in_order(self):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"aaaaBBBBccccDDDD")
+            f.flush()
+            self.assertEqual(build_rom.read_ranges(f.name, [(12, 4), (4, 2)]), b"DDDDBB")
+
+    def test_block_size_from_the_superblock(self):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"\0" * (1024 + 24) + (2).to_bytes(4, "little") + b"\0" * 100)
+            f.flush()
+            self.assertEqual(build_rom.block_size(f.name), 4096)
+
+
 class CheckSplash(unittest.TestCase):
     """The app replaces the boot animation in place, so its size is fixed."""
 
