@@ -67,5 +67,24 @@ class GenericPortTest(unittest.TestCase):
         self.assertIn('Java_org_rockbox_RockboxFramebuffer_nativeSurfaceCreated', text)
 
 
+
+class KeysBeforeRockboxRunsTest(unittest.TestCase):
+    """The native handlers wait for Rockbox on Android's main thread. While
+    its start is postponed (disk mode, a playlist sync) or after it exited
+    for one, that wait never ends and blocks the broadcasts that would
+    start it: the Java wrappers drop key events then."""
+
+    def test_wrappers_drop_keys_while_rockbox_is_not_running(self):
+        java = os.path.join(ROOT, 'rockbox', 'android', 'y1', 'src', 'org', 'rockbox',
+                            'RockboxFramebuffer.java')
+        with open(java) as f:
+            text = f.read()
+        for name in ('public static boolean buttonHandler(',
+                     'public static boolean buttonHandlerRepeat('):
+            body = text[text.index(name):]
+            body = body[:body.index('\n    }\n')]
+            self.assertIn('RockboxService.nativeRunning', body, name)
+
+
 if __name__ == '__main__':
     unittest.main()
