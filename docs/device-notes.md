@@ -7,7 +7,7 @@ Results from one Innioasis Y2 (stock firmware FM_3.2.4, MT6582, Android 4.4.2) w
 - Stock and Y2-Rockbox present pure USB mass storage (`0BB4:0001`), no ADB, with two LUNs: LUN 0 is internal storage (5.9 GB FAT32, no partition table), LUN 1 is the microSD as a whole disk (MBR).
 - Works as a rekordbox device on a CDJ-3000, over Pro DJ Link, and on an OPUS-QUAD.
 - Did not work on one XDJ-RX3 at a venue. Not reproduced. Pioneer says its players read only the first partition, so the card being LUN 1 is the main suspect. AlphaTheta lists exFAT as supported on the XDJ-RX3 (a forum post says from firmware 1.11).
-- `build/patch_vold.py` makes the card LUN 0 and internal storage LUN 1. The kernel fixes the LUN count at two, so a second slot remains.
+- `rom/patch_vold.py` makes the card LUN 0 and internal storage LUN 1 (the ROM build applies it; stock 3.2.1 has the same vold as Y2-Rockbox V2.5). Stock 3.2.1's init.rc starts `/system/xbin/vold`, not `/system/bin/vold`, so the build patches both; patching only `/system/bin/vold` changed nothing. vold gives LUN 0 to the volume whose mount point equals `EXTERNAL_STORAGE` (`/storage/sdcard0`, internal), and the patch inverts that. A 2014 Prius head unit reads both LUNs: with the card as LUN 0 it still skipped the card (mostly AIFF and FLAC, which it can't play; 64 GB FAT32) and played an MP3 from internal storage. The kernel fixes the LUN count at two, so a second slot remains.
 - The CDJ writes to the card: `export.pdb` grew from 774,144 to 790,528 bytes after use and still parses.
 - macOS writes `._` files on exFAT and FAT. Removing them changes folder times, which matters for playlist order (see below).
 
@@ -26,7 +26,14 @@ Results from one Innioasis Y2 (stock firmware FM_3.2.4, MT6582, Android 4.4.2) w
 
 - After a new rekordbox export, regenerate and restamp. The goal is to read `export.pdb` on the device instead, so a plain rekordbox sync is enough.
 
-## Rockbox fixes in this repo
+## Fixes from the old SPYCE build
+
+The old build patched SPYCE's V2.5 source with these. That build is gone
+(`git log -- build/patches` has the patches). The fork's `y2` branch
+carries the AIFF, folder and title fixes (commit `7f78b163ea`). The new
+base handles volume keys in Java and storage in its own disk mode code
+(`Y2DiskMode`, `RockboxService`), so the launch, volume and storage
+patches were not carried over as they were.
 
 | Patch | Problem | Fix |
 |---|---|---|
@@ -41,6 +48,44 @@ Results from one Innioasis Y2 (stock firmware FM_3.2.4, MT6582, Android 4.4.2) w
 Titles come from file tags, not from rekordbox, so titles edited only in rekordbox will differ.
 
 The launch guard fix can't be triggered on demand. Look for `staleRouteRecovered=true` in the marker log to see it act.
+
+## Hold
+
+Hold (spec `docs/superpowers/specs/2026-11-29-hold-design.md`) lives in the
+Android layer of the fork. `Y2Hold.java` decides, `Y2HoldOverlay.java`
+draws and buzzes. Every button event for Rockbox goes through
+`RockboxFramebuffer.buttonHandler`/`buttonHandlerRepeat`, now Java wrappers
+around the natives. That includes the media button broadcasts that carry
+the wheel with the screen off. So one gate covers all of them.
+
+Back never reaches Rockbox while it's down. Java hands over each whole
+press on release through `nativeBackPress`:
+
+- a short press is `BUTTON_MENU` then `BUTTON_MENU|BUTTON_REL`;
+- a long press (0.3 to 1 s) adds `BUTTON_MENU|BUTTON_REPEAT` between the two.
+
+So in lists, Back acts on release rather than on press. The theme's padlock
+is MacClassic-Dark's own `%?mh` slot, which `nativeSetHold` feeds. Hold is
+not remembered: a new Rockbox process (reboot, disk mode) starts with it
+off.
+
+Checked on the device (2026-11-30): locking, unlocking, cancelling,
+the blocked message and the padlock all work as designed. With the screen
+off, some presses were missed; the logs had rolled over before they could
+be read, so the cause is open. A hold log (each key and what `Y2Hold` did
+with it) would show whether those presses reach Java at all.
+
+Known small gaps from the code review, left as they are: pressing Power
+during a Back hold still counts the release as a press; a blocked press
+during the unlock ring hides the ring; the static `current` overlay keeps
+its Activity alive; `Y2Hold.on()` is unused.
+
+## Long sessions
+
+Playback ran 1 h 39 min on battery with no drops (2026-11-29). After
+unplugging from a computer, Rockbox came back with its theme and
+playlists. `RockboxService` writes `idle poweroff: 15` into a new
+config: the Y2 turns off after 15 minutes stopped or paused.
 
 ## Flashing
 

@@ -160,6 +160,21 @@ class CommandLineTest(FixtureCase):
         self.assertIn('[+] System 2023', r.stdout)
         self.assertIn('    - HAPPY  (20 tracks)', r.stdout)
 
+class DanglingEntryTest(unittest.TestCase):
+    def test_dangling_entries_are_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pdb = os.path.join(tmp, 'export.pdb')
+            with open(pdb, 'wb') as f:
+                f.write(pdb_fixture.sample_dangling())
+            _db, tracks, tree, entries = pp.load(pdb)
+            out = os.path.join(tmp, 'Playlists')
+            pp.write_playlists(out, tree, tracks, entries, False, '/storage/sdcard1')
+            with open(os.path.join(out, 'Gaps.m3u8'), encoding='utf-8') as f:
+                lines = f.read().splitlines()
+        self.assertEqual([l for l in lines if l.startswith('/')],
+                         ['/storage/sdcard1/Contents/a/one.aiff',
+                          '/storage/sdcard1/Contents/b/two.aiff'])
+
 
 if __name__ == '__main__':
     unittest.main()

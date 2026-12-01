@@ -27,81 +27,159 @@ The music you put on this device is *yours*. And if you DJ, you can share your j
 
 This code turns your Innioasis Y2 into a mini rekordbox. Browse your rekordbox playlists on the Y2, then put the same microSD into a CDJ, or plug the Y2 straight into one.
 
-## What works
+## Where it stands
 
-- Rekordbox playlists and folders on the Y2, nested and in rekordbox order (see `tools/pdb_playlists.py`)
-- AIFF files exported by rekordbox, which stock Y2-Rockbox skips
-- Track titles in playlist lists, like a CDJ
-- The Y2 in USB storage mode on a CDJ-3000, an OPUS-QUAD and over Pro DJ Link
-- The microSD shows up as the first USB drive
+Feature complete. The project builds on Innioasis's own Y2 firmware, **Original Software 3.2.1**, with Rockbox from our own fork as the player. It used to build on SPYCE's Y2-Rockbox V2.5, which is abandoned.
 
-**Not working yet:** one XDJ-RX3 did not read it (untested since the drive order change), and playlists must be regenerated on a computer after each rekordbox export.
+**What works** (tested on one Y2, 2026-11-09 to 11-30):
 
-## How it fits together
+- The ROM boots stock 3.2.1 with Rockbox as the home screen, built into the firmware, with the TEKNAL boot logo and spinning record.
+- MP3, FLAC and AIFF play, including AIFF from rekordbox exports.
+- The MacClassic-Dark theme is the default. Its volume bar shows for 6 seconds after a volume change.
+- iPod-style controls: Back navigates, Previous/Next always change track, Play/Pause works on every screen, holding Centre opens the context menu.
+- rekordbox playlists in rekordbox order, with folders, and titles in playlist lists. The Y2 rebuilds them by itself when the card has a new rekordbox export (see [Playlists](#playlists)).
+- USB disk mode: plugged into a CDJ-3000 or a computer, the Y2 shares its storage by itself and shows a reminder to eject. The card is the first USB drive and internal storage the second, for players that read only the first drive.
+- Hold, like an iPod's hold switch: hold Back for 4 seconds to lock the click wheel buttons, and again to unlock them. A ring counts down; let go early to cancel. The volume keys stay live, and a red padlock shows on Now Playing.
+- The Rockbox database (browse by Artist, Album, Genre) indexes the card only; its files stay on internal storage. Build it once with Settings → General Settings → Database → Initialize Now.
 
-- **Firmware:** [Y2-Rockbox](https://github.com/SPYCEMAGIC/Y2-Rockbox) V2.5 with the patches in `build/patches/`, plus a small change to Android's storage service so the card is the first USB drive.
-- **Playlists:** `tools/pdb_playlists.py` reads `PIONEER/rekordbox/export.pdb` from the card and writes a `Playlists/` folder that Rockbox browses.
-- **Flashing:** the [Innioasis Updater](https://github.com/y1-community/Innioasis-Updater).
+- Long sessions: playback ran 1 h 39 min on battery with no drops. The Y2 turns itself off after 15 minutes idle (stopped or paused).
 
-Details and device findings are in `docs/device-notes.md`; the original research is in `docs/research.md`.
+**Still to do:** a release build tested on a second, factory-fresh Y2.
+
+On the old base, the Y2 worked in USB storage mode on a CDJ-3000, an OPUS-QUAD and over Pro DJ Link.
+
+## How the repo fits together
+
+There are two git repositories:
+
+| Repo | What's in it |
+| --- | --- |
+| [teknal-studio/y2-rekordbox-player](https://github.com/teknal-studio/y2-rekordbox-player) (this one) | The ROM build, the playlist tools, the theme, tests and docs |
+| [teknal-studio/rockbox](https://github.com/teknal-studio/rockbox) | Our fork of [rockbox-y1/rockbox](https://github.com/rockbox-y1/rockbox): the Rockbox player, with a Y2 target. Our work is on the `y2` branch. |
+
+The fork lives in this repo as a **git submodule** at `rockbox/`. A submodule is a link: this repo records which commit of the fork to build, not the fork's files. That keeps Rockbox's full history in the fork, so fixes from rockbox-y1 can be merged in.
+
+```
+build.sh        builds everything: Rockbox, then the ROM
+rom/            ROM build scripts, the boot image editor, and an overlay of files added to /system
+docker/         the build container (Android NDK and SDK, Java 8, ext4 tools)
+rockbox/        the Rockbox fork (submodule)
+tools/          playlist, card and splash tools
+themes/         the Now Playing theme
+tests/          tests for the build scripts, tools, theme and Y2 code
+docs/           device notes, research and plans
+experiments/    one-off research scripts
+keys/           your platform signing key (git-ignored, never commit it)
+sources/        the stock firmware you download (git-ignored)
+build/out/      build output (git-ignored)
+```
+
+### Working with the submodule
+
+Clone with the submodule:
+
+```sh
+git clone --recurse-submodules git@github.com:teknal-studio/y2-rekordbox-player.git
+```
+
+In an existing clone, `./build.sh` fetches it if it's missing (`git submodule update --init rockbox`).
+
+To change Rockbox, commit in the fork first, then record the new commit here:
+
+```sh
+cd rockbox
+git switch y2
+# edit, then commit in the fork
+git push origin y2
+cd ..
+git add rockbox
+git commit -m "Update Rockbox: <what changed>"
+```
+
+Push the fork before this repo, or a clone of this repo will point at a Rockbox commit nobody else can fetch.
+
+To bring in new work from rockbox-y1, merge their `rebase-upstream` branch into `y2`:
+
+```sh
+cd rockbox
+git fetch upstream
+git merge upstream/rebase-upstream
+```
+
+`upstream` is `https://github.com/rockbox-y1/rockbox.git`. In a fresh clone, add it with `git remote add upstream https://github.com/rockbox-y1/rockbox.git`.
 
 ## Build the ROM
 
 You need Docker. The build runs an x86_64 Linux container, which works under Rosetta on Apple silicon.
 
-1. Download two assets from the [Y2-Rockbox v0.2.5-beta release](https://github.com/SPYCEMAGIC/Y2-Rockbox/releases/tag/v0.2.5-beta) into `sources/`: `rom_y2.zip` and `Y2-Rockbox-V2.5-Source.zip`. The script checks their SHA-256.
-2. Run `./build/build_all.sh`. The first run builds the toolchain image, which takes a while.
-   To use your own boot splash, pass a transparent PNG logo: `SPLASH_LOGO=path/to/logo.png ./build/build_all.sh`. It replaces the boot still (`logo.bin`) and the spinning boot animation.
-3. The ROM is `build/out/rom/rom_y2.zip`. The build checks it against the stock ROM with `build/verify_rom.py` before it finishes.
+1. Download `rom_y2.zip` from the [`3.2.1` release of y1-community/y1-stock-rom](https://github.com/y1-community/y1-stock-rom/releases/tag/3.2.1). Its SHA-256 is `7c01dbcc7418c179c22f87cf78cad8f07832339c70577c39235b796528d6d71a`.
+2. Unzip it into `sources/stock-3.2.1/x/`.
+3. Run `./build.sh`. The first run builds the container image, which takes a while.
 
-The Rockbox app is re-signed with a key generated on your machine at `build/out/y2dj-debug.keystore`. Keep using the same key for later builds. Never commit it.
+The ROM is `build/out/rom_y2.zip`. `./build.sh rockbox` builds only the Rockbox app, into `build/out/rockbox/`.
+
+What the build changes in stock 3.2.1 (`rom/build_rom.py` has the details):
+
+- **Re-signs the built-in apps.** Rockbox runs as Android's system user, which only works for an app signed with the same key as the firmware. Innioasis's key is private, so the build re-signs the firmware's platform apps with your own key.
+- **Adds Rockbox** as a built-in app, with its codecs in `/system/lib/rockbox`.
+- **Removes Innioasis's player,** so Rockbox is the home screen.
+- **Adds the Y2 key layouts** from `rom/overlay/`.
+
+On the first run, `./build.sh` makes your platform key in `keys/`. **Back it up and never commit it.** Every ROM you build is signed with it. If you lose it, a ROM signed with a new key installs only with a full wipe.
+
+### Test build with ADB
+
+Stock 3.2.1 has ADB off and no `adbd` in its boot image. For debugging on a device:
+
+```sh
+ADB=1 ./build.sh
+```
+
+That writes `build/out/rom_y2_adb.zip`, with root ADB on. It copies `adbd` from Innioasis's "Android 4.4 (Dev)" base ROM, unzipped into `sources/base/x/` (set `ADB_FROM` to use another Y2 `boot.img`). Don't give test builds to anyone else.
 
 ## Tests
 
 ```sh
-python3 -m unittest discover -s tests -v
+cd tests && python3 -m unittest test_build_rom test_boot_image test_package_rom
 ```
 
-The tests need Python 3 with Pillow, and a C compiler for the playlist navigation test. Two groups skip themselves unless their inputs are there: the patch tests need the V2.5 source in `sources/v2.5` (the build unpacks it), and the ROM test needs Docker and a finished build. The tests use synthetic data only, never a real library or device dump.
+These tests use small synthetic inputs, never firmware or a device dump. The rest of `tests/` covers the playlist tools, the theme and the Y2 code in the fork: `python3 -m unittest discover -s tests -v` runs everything. That needs Pillow and a C compiler; the Java tests also need Docker and the build image, and skip themselves without it.
 
 ## Install
 
 Flashing replaces the Y2's firmware and erases its internal storage. Back up first if you care about anything on it.
 
 1. Turn the Y2 off and take the microSD card out.
-2. In the Innioasis Updater, choose your built `rom_y2.zip`, click Start Flash, then plug the Y2 in without holding any buttons.
-3. After "Flash Complete", unplug, press the pinhole once, and power on.
+2. In the Innioasis Updater, choose your built `rom_y2.zip`, click Start Flash, then plug the Y2 in without holding any buttons. On a Mac, that's InnioasisUpdater.app from Innioasis.
+3. After "Flash Complete", unplug, press the pinhole once, and power on. The first boot takes a few minutes.
 4. Put the card back in.
 
-## Put your playlists on the card
+If the updater hangs right after "fuse library not installed" and then times out, another app is holding the Mac's USB devices. On our Mac, quitting Pioneer's `FwUpdateManagerd` and `DJM-A9 AutoLauncherd` fixed it.
 
-After exporting your library to the card from rekordbox, with the card mounted on your computer:
+## Playlists
+
+The Y2 keeps its Playlists menu in step with rekordbox by itself. Export your library to the card from rekordbox as usual, in your computer's card slot or through the Y2's disk mode. When the card next mounts on the Y2, it reads `PIONEER/rekordbox/export.pdb`, and if the export is new it shows "SYNCING PLAYLISTS", rebuilds the tree in `/sdcard/Rekordbox Playlists` on internal storage, and restarts Rockbox with it: your folders, your playlists, in rekordbox order. An unchanged export is skipped. The card is only read, never written, and a failed sync keeps the playlists you had.
+
+That folder belongs to the sync, which replaces it on each new export, so don't save your own playlists into it.
+
+The same logic runs on a computer, which is handy for checking an export or for another player:
 
 ```sh
 python3 -I tools/pdb_playlists.py /Volumes/CARD/PIONEER/rekordbox/export.pdb --playlists /tmp/Playlists
-cp -R /tmp/Playlists /Volumes/CARD/
-python3 -I tools/stamp_card_playlists.py /tmp/Playlists /Volumes/CARD
-```
-
-Then, on the Y2, open a `.cfg` file containing these lines from the file browser once:
-
-```
-playlist catalog directory: /storage/sdcard1/Playlists
-sort playlists: oldest
 ```
 
 ## Now Playing theme
 
-`themes/MacClassic-Dark-Y2DJ.wps` is the stock MacClassic-Dark theme with the volume shown as a vertical bar on the right edge, next to the volume buttons. The ROM ships it as the default MacClassic-Dark theme: the build puts it into Rockbox's resource archive (`/system/lib/libmisc.so`) and sets Rockbox's resource version from the theme's hash, so the Y2 unpacks its resources again on the first boot after a flash whenever the theme has changed. Settings are not in the archive, so they're kept.
+`themes/MacClassic-Dark-Y2DJ.wps` is the stock MacClassic-Dark theme with the volume shown as a vertical bar on the right edge, next to the volume buttons, for 6 seconds after a change. The ROM ships it as the default theme, with the theme's images in `themes/rockbox/` (`rom/build_rom.py` adds them to Rockbox's resources).
 
-To try a theme change without flashing, with the Y2's internal storage mounted:
+To try it without flashing, with the Y2's internal storage mounted:
 
 ```sh
 python3 -I tools/install_theme.py /Volumes/<Y2 internal storage>
 ```
 
-It writes the theme over the default `MacClassic-Dark.wps` (and over the `MacClassic-Dark-Y2DJ.wps` copy that earlier versions made, so it can't go stale). On the Y2, open `y2dj-theme.cfg` from the internal storage in the file browser to select it.
+On the Y2, open `y2dj-theme.cfg` from the internal storage in the file browser to select it.
 
 ## License
 
-GPL-3.0-or-later. See `LICENSE` and `NOTICE.md`. This repo contains no firmware images; you build the ROM from the official V2.5 release yourself.
+GPL-3.0-or-later. See `LICENSE` and `NOTICE.md`. This repo contains no firmware images. You download the stock firmware yourself, and the ROM you build stays on your machine.

@@ -32,6 +32,9 @@
 #ALBUM ART/INFO VIEWPORT CONDITIONAL
 %?C<%Vd(a)|%Vd(b)>
 #
+#VOLUME BAR VIEWPORT CONDITIONAL: only while the volume is being changed
+%?mv(6)<%Vd(v)|>
+#
 #PROGRESS BAR
 %V(27,276,426,17,-)
 %pb(0,0,426,17,progress.bmp)
@@ -58,8 +61,9 @@
 %V(243,198,2,23,-)%Vb(-)%Vf(-)%Vs(invert)%dr(0,0,-,-)
 %V(300,198,2,23,-)%Vb(-)%Vf(-)%Vs(invert)%dr(0,0,-,-)
 #
-#VOLUME BAR - right edge, next to the volume buttons; fills from the bottom
-%V(467,80,9,175,-)
+#VOLUME BAR - right edge, next to the volume buttons; fills from the bottom.
+# Shown only while the volume changes and for 6 seconds after (see %?mv above)
+%Vl(v,467,80,9,175,-)
 %pv(0,0,9,175,vertical)
 #
 #PLAY ICONS

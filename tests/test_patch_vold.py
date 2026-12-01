@@ -1,4 +1,4 @@
-"""build/patch_vold.py: swap vold's USB LUN paths so the card is LUN 0.
+"""rom/patch_vold.py: swap vold's USB LUN paths so the card is LUN 0.
 
 The real vold is an Android binary we don't ship, so these tests use a
 synthetic file with the same layout: the two LUN path strings, and four
@@ -59,6 +59,10 @@ class PatchVoldTest(unittest.TestCase):
             pv.patch(bytes(bad))
         with self.assertRaises(AssertionError):
             pv.patch(self.orig.replace(pv.LUN1, b'x' * len(pv.LUN1)))
+
+    def test_patch_checked_refuses_any_other_vold(self):
+        with self.assertRaises(ValueError):
+            pv.patch_checked(self.orig)
 
     def test_main_only_accepts_the_v25_vold(self):
         self.assertNotEqual(hashlib.sha256(self.orig).hexdigest(), pv.ORIG_SHA256)

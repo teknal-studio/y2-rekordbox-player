@@ -131,3 +131,140 @@ def sample():
         T_TREE: [{'rows': tree, 'deleted': {8}}],
         T_ENTRIES: [{'rows': entries_p1}, {'rows': entries_p2}],
     })
+
+
+def sample_dangling():
+    """One playlist, "Gaps", listing tracks 1, 999 and 2; 999 isn't a track."""
+    artists = [artist_row(1, 'DJ One')]
+    tracks = [track_row(1, 1, 'One', '/Contents/a/one.aiff', 100),
+              track_row(2, 1, 'Two', '/Contents/b/two.aiff', 200)]
+    tree = [tree_row(10, 0, 0, False, 'Gaps')]
+    entries = [entry_row(1, 1, 10), entry_row(2, 999, 10), entry_row(3, 2, 10)]
+    return build({
+        T_TRACKS: [{'rows': tracks}],
+        T_ARTISTS: [{'rows': artists}],
+        T_TREE: [{'rows': tree}],
+        T_ENTRIES: [{'rows': entries}],
+    })
+
+
+def pack(rows, deleted=()):
+    """Page specs holding rows in order, as many per page as fit. deleted:
+    indexes into rows to mark deleted."""
+    specs, cur, cur_del, used = [], [], set(), 0x28
+    for i, row in enumerate(rows):
+        size = (len(row) + 3) & ~3
+        groups = (len(cur) + 1 + 15) // 16
+        if cur and used + size >= PAGE - 0x24 * groups - 8:
+            specs.append({'rows': cur, 'deleted': cur_del})
+            cur, cur_del, used = [], set(), 0x28
+        if i in deleted:
+            cur_del.add(len(cur))
+        cur.append(row)
+        used += size
+    if cur:
+        specs.append({'rows': cur, 'deleted': cur_del})
+    return specs
+
+
+def large(n_tracks, n_playlists, per_playlist, n_folders, seed=1):
+    """A big synthetic library for scale tests. Deterministic for a seed.
+
+    Tracks spread over many pages, with one deleted row every 97 tracks;
+    about 1 name in 20 is non-ASCII (stored as UTF-16). Folders nest up to
+    three levels; playlists are spread over the folders and the root, each
+    listing per_playlist tracks, stored out of order. Every table starts
+    with an index page.
+    """
+    import random
+    rnd = random.Random(seed)
+
+    def name(word, n):
+        return f'{word}é {n}' if n % 20 == 7 else f'{word} {n}'
+
+    n_artists = max(1, n_tracks // 10)
+    artists = [artist_row(a, name('Artist', a)) for a in range(1, n_artists + 1)]
+    tracks, deleted = [], set()
+    for t in range(1, n_tracks + 1):
+        a = rnd.randint(1, n_artists)
+        title = name('Track', t)
+        path = f'/Contents/Artist {a}/Album {t // 12}/{t:06} {title}.aiff'
+        tracks.append(track_row(t, a, title, path, 120 + t % 400))
+        if t % 97 == 0:  # a deleted leftover between live rows
+            deleted.add(len(tracks))
+            tracks.append(track_row(10 ** 7 + t, a, 'Gone', '/Contents/gone.aiff', 1))
+
+    nodes = []  # (id, parent, folder, name, depth)
+    next_id = 1
+    for f in range(n_folders):
+        parents = [(nid, d) for nid, _p, fold, _n, d in nodes if fold and d < 2]
+        parent, depth = (0, 0)
+        if parents and f >= n_folders // 3:
+            pid, pd = rnd.choice(parents)
+            parent, depth = pid, pd + 1
+        nodes.append((next_id, parent, True, name('Folder', f), depth))
+        next_id += 1
+    homes = [0] + [nid for nid, _p, fold, _n, _d in nodes if fold]
+    playlist_ids = []
+    for p in range(n_playlists):
+        nodes.append((next_id, rnd.choice(homes), False, name('Playlist', p), 0))
+        playlist_ids.append(next_id)
+        next_id += 1
+    sorts = {}
+    tree = []
+    order = list(range(len(nodes)))
+    rnd.shuffle(order)  # sort values per parent unrelated to row order
+    for i in order:
+        nid, parent, fold, nm, _d = nodes[i]
+        sorts[parent] = sorts.get(parent, -1) + 1
+        tree.append(tree_row(nid, parent, sorts[parent], fold, nm))
+
+    entries = []
+    for pid in playlist_ids:
+        picks = [rnd.randint(1, n_tracks) for _ in range(per_playlist)]
+        rows = [entry_row(i + 1, tid, pid) for i, tid in enumerate(picks)]
+        rnd.shuffle(rows)  # stored out of rekordbox order
+        entries += rows
+
+    index = {'rows': [], 'flags': FLAG_INDEX}
+    return build({
+        T_TRACKS: [index] + pack(tracks, deleted),
+        T_ARTISTS: [index] + pack(artists),
+        T_TREE: [index] + pack(tree),
+        T_ENTRIES: [index] + pack(entries),
+    })
+
+
+def edge():
+    """Awkward names, all in one folder "Edge":
+
+        A/B, A-B          a slash becomes "-", so they clash
+        Straße, STRASSE   equal under str.casefold
+        " Lead space", "Trail dot.", Q?, Q_
+        Empty             no tracks
+        "" (folder)       an empty-named folder holding "Inside"
+        Big               300 tracks
+    """
+    artists = [artist_row(1, 'DJ One')]
+    tracks = [track_row(t, 1, f'T{t}', f'/Contents/e/{t:03}.mp3', 60 + t)
+              for t in range(1, 301)]
+    names = ['A/B', 'A-B', 'Straße', 'STRASSE', ' Lead space', 'Trail dot.',
+             'Q?', 'Q_', 'Empty']
+    tree = [tree_row(1, 0, 0, True, 'Edge')]
+    for i, nm in enumerate(names):
+        tree.append(tree_row(10 + i, 1, i, False, nm))
+    tree.append(tree_row(30, 1, len(names), True, ''))
+    tree.append(tree_row(31, 30, 0, False, 'Inside'))
+    tree.append(tree_row(32, 1, len(names) + 1, False, 'Big'))
+    entries = []
+    for i, nm in enumerate(names):
+        if nm != 'Empty':
+            entries.append(entry_row(1, i + 1, 10 + i))
+    entries.append(entry_row(1, 5, 31))
+    entries += [entry_row(i + 1, i + 1, 32) for i in range(300)]
+    return build({
+        T_TRACKS: pack(tracks),
+        T_ARTISTS: pack(artists),
+        T_TREE: pack(tree),
+        T_ENTRIES: pack(entries),
+    })
