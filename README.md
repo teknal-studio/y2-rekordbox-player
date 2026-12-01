@@ -145,6 +145,12 @@ cd tests && python3 -m unittest test_build_rom test_boot_image test_package_rom
 
 These tests use small synthetic inputs, never firmware or a device dump. The rest of `tests/` covers the playlist tools, the theme and the Y2 code in the fork: `python3 -m unittest discover -s tests -v` runs everything. That needs Pillow and a C compiler; the Java tests also need Docker and the build image, and skip themselves without it.
 
+## The release kit
+
+A release of this repo carries a **kit**, not a ROM: a patch for each file the build changes, and a `manifest.json` listing the files to flash and their checksums. A patch only makes sense next to Innioasis's stock firmware, which it copies from, so the kit contains no firmware. The desktop installer, [y2-installer](https://github.com/teknal-studio/y2-installer), downloads the stock firmware and the kit on your computer and puts the ROM together there.
+
+`rom/make_kit.py` makes the kit from a built ROM. The `release kit` workflow builds and publishes it when a `v*` tag is pushed; it needs the release signing key as repository secrets and the default boot logo at `themes/boot-logo.png`.
+
 ## Install
 
 Flashing replaces the Y2's firmware and erases its internal storage. Back up first if you care about anything on it.

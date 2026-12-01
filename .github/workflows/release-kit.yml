@@ -1,0 +1,84 @@
+name: release kit
+
+# Builds the ROM from Innioasis's stock firmware and publishes the kit: the
+# patches and manifest that turn the stock firmware into our ROM
+# (rom/make_kit.py). The ROM itself never leaves the runner: no firmware is
+# published, uploaded as an artifact, or cached.
+#
+# Needs two repository secrets:
+#   PLATFORM_KEY_PK8_B64   the release platform key (.pk8), base64
+#   PLATFORM_CERT_PEM      its certificate (.x509.pem)
+# and the default boot logo committed at themes/boot-logo.png.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a release. Off builds and checks only. On needs the run to be started from a tag."
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  STOCK_URL: https://github.com/y1-community/y1-stock-rom/releases/download/3.2.1/rom_y2.zip
+  STOCK_SHA256: 7c01dbcc7418c179c22f87cf78cad8f07832339c70577c39235b796528d6d71a
+
+jobs:
+  kit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Stock firmware
+        run: |
+          curl -fL --retry 3 -o stock.zip "$STOCK_URL"
+          echo "$STOCK_SHA256  stock.zip" | sha256sum -c
+          mkdir -p sources/stock-3.2.1/x
+          unzip -q stock.zip -d sources/stock-3.2.1/x
+          test -f sources/stock-3.2.1/x/MT6582_Android_scatter.txt
+
+      - name: Release key
+        env:
+          KEY: ${{ secrets.PLATFORM_KEY_PK8_B64 }}
+          CERT: ${{ secrets.PLATFORM_CERT_PEM }}
+        run: |
+          [ -n "$KEY" ] && [ -n "$CERT" ] || { echo "the release key secrets are not set"; exit 1; }
+          mkdir -p keys
+          printf '%s' "$KEY" | base64 -d > keys/platform.pk8
+          printf '%s\n' "$CERT" > keys/platform.x509.pem
+          chmod 600 keys/platform.pk8
+
+      - name: Build the ROM
+        run: |
+          test -f themes/boot-logo.png
+          pip install pillow
+          ./build.sh
+
+      - name: Make the kit
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          python3 rom/make_kit.py --stock sources/stock-3.2.1/x \
+            --rom build/out/rom_y2.zip --stock-zip stock.zip \
+            --version "${TAG#v}" --tag "$TAG" --out kit
+          python3 rom/check_release_files.py kit
+
+      - name: Publish
+        if: github.event_name == 'push' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd kit
+          gh release create "$GITHUB_REF_NAME" $(python3 ../rom/check_release_files.py .) \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes "The release kit for the desktop installer: patches against Innioasis's stock Y2 firmware 3.2.1, and a manifest. It contains no firmware. Source: this tag."
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf keys
