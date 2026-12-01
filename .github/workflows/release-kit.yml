@@ -35,6 +35,12 @@ jobs:
         with:
           submodules: true
 
+      # build.sh runs the splash tool with python3 -I, which ignores the
+      # user site: Pillow has to land in this Python's own site-packages
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Stock firmware
         run: |
           curl -fL --retry 3 -o stock.zip "$STOCK_URL"
@@ -63,7 +69,7 @@ jobs:
       - name: Make the kit
         run: |
           TAG="${GITHUB_REF_NAME}"
-          python3 rom/make_kit.py --stock sources/stock-3.2.1/x \
+          python3 rom/make_kit.py \
             --rom build/out/rom_y2.zip --stock-zip stock.zip \
             --version "${TAG#v}" --tag "$TAG" --out kit
           python3 rom/check_release_files.py kit

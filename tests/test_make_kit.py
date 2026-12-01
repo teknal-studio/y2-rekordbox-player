@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 import helpers  # noqa: F401  (import path)
@@ -135,9 +136,37 @@ class MakeKitTest(unittest.TestCase):
                 self.build()
         self.assertIn("system.img", str(e.exception))
 
-    def test_other_files_have_a_one_mebibyte_ceiling(self):
+    def test_ceilings(self):
         self.assertEqual(make_kit.DEFAULT_CEILING, 2**20)
-        self.assertEqual(make_kit.CEILINGS, {"system.img": 48 * 2**20})
+        # logo.bin is 100 kB of mostly Innioasis's charging screens: the
+        # default ceiling would let a patch carry it whole
+        self.assertEqual(make_kit.CEILINGS, {"system.img": 48 * 2**20,
+                                             "logo.bin": 32 * 1024})
+
+    def zip_of(self, folder, prefix=""):
+        path = os.path.join(self.tmp.name, "stock.zip")
+        with zipfile.ZipFile(path, "w") as z:
+            for n in os.listdir(folder):
+                z.write(os.path.join(folder, n), prefix + n)
+        return path
+
+    def test_stock_comes_from_the_pinned_zip(self):
+        z = self.zip_of(self.stock_dir, "rom/")
+        with mock.patch.object(make_kit, "STOCK_SHA256", sha256(self.read(z))):
+            folder = make_kit.unpack_stock(z, os.path.join(self.tmp.name, "u"))
+        self.assertEqual(self.read(os.path.join(folder, "system.img")),
+                         self.read(self.stock("system.img")))
+
+    def test_refuses_a_stock_zip_that_is_not_the_pinned_one(self):
+        z = self.zip_of(self.stock_dir)
+        with self.assertRaises(SystemExit) as e:
+            make_kit.unpack_stock(z, os.path.join(self.tmp.name, "u"))
+        self.assertIn(make_kit.STOCK_SHA256, str(e.exception))
+
+    def test_pinned_stock_is_3_2_1(self):
+        self.assertEqual(
+            make_kit.STOCK_SHA256,
+            "7c01dbcc7418c179c22f87cf78cad8f07832339c70577c39235b796528d6d71a")
 
     def test_missing_stock_file_fails(self):
         os.remove(self.stock("system.img"))

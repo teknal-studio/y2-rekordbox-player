@@ -316,6 +316,19 @@ def bootanimation_info(img, local):
                               "ranges": [list(r) for r in ranges]}}
 
 
+def write_info(out, info):
+    """Write the ROM zip's .info.json, or with no info, remove it: one left
+    from an earlier build would point at the wrong blocks."""
+    path = out + ".info.json"
+    if info is None:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "w") as f:
+        json.dump(info, f, indent=1)
+        f.write("\n")
+
+
 def sha256_of(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
@@ -471,13 +484,12 @@ def main():
         with open(boot, "wb") as f:
             f.write(data)
         print("test build: root ADB on")
+    write_info(a.out, None)  # an old one would describe another build
     package_rom.main(rom, a.out)
     if a.splash:
         # for rom/make_kit.py: where the desktop app writes a user's animation
-        info = bootanimation_info(img, os.path.join(a.splash, "bootanimation.zip"))
-        with open(a.out + ".info.json", "w") as f:
-            json.dump(info, f, indent=1)
-            f.write("\n")
+        write_info(a.out, bootanimation_info(
+            img, os.path.join(a.splash, "bootanimation.zip")))
 
 
 if __name__ == "__main__":

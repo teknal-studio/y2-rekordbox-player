@@ -1,4 +1,5 @@
 """rom/build_rom.py: the parts that don't need debugfs or the Android tools."""
+import json
 import os
 import tempfile
 import unittest
@@ -222,6 +223,28 @@ class Extents(unittest.TestCase):
             f.write(b"\0" * (1024 + 24) + (2).to_bytes(4, "little") + b"\0" * 100)
             f.flush()
             self.assertEqual(build_rom.block_size(f.name), 4096)
+
+
+class InfoFile(unittest.TestCase):
+    """The .info.json beside a ROM zip describes that zip, or isn't there."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = os.path.join(tmp.name, "rom_y2.zip")
+
+    def test_writes_the_info(self):
+        build_rom.write_info(self.out, {"bootanimation": {"size": 1}})
+        with open(self.out + ".info.json") as f:
+            self.assertEqual(json.load(f), {"bootanimation": {"size": 1}})
+
+    def test_no_info_removes_a_stale_file(self):
+        build_rom.write_info(self.out, {"bootanimation": {"size": 1}})
+        build_rom.write_info(self.out, None)
+        self.assertFalse(os.path.exists(self.out + ".info.json"))
+
+    def test_no_info_and_no_file_is_fine(self):
+        build_rom.write_info(self.out, None)
 
 
 class CheckSplash(unittest.TestCase):

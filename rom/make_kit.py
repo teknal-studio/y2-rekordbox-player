@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Make the release kit: what turns Innioasis's stock firmware into our ROM.
 
-usage: make_kit.py --stock DIR --rom ZIP --stock-zip ZIP
-                   --version V --tag T --out DIR
+usage: make_kit.py --rom ZIP --stock-zip ZIP --version V --tag T --out DIR
 
 The kit is what a release publishes, and what the desktop installer
 (teknal-studio/y2-installer) downloads. It holds no firmware:
@@ -36,7 +35,10 @@ STOCK_URL = ("https://github.com/y1-community/y1-stock-rom/releases/download/"
              "3.2.1/rom_y2.zip")
 # measured 2026-11-30: system.img's patch is 32 MB (Rockbox is 16 MB of it),
 # logo.bin's 7 kB
-CEILINGS = {"system.img": 48 * 2**20}
+STOCK_SHA256 = "7c01dbcc7418c179c22f87cf78cad8f07832339c70577c39235b796528d6d71a"
+# logo.bin is 100 kB, most of it Innioasis's charging screens, so the default
+# ceiling would let a patch carry it whole
+CEILINGS = {"system.img": 48 * 2**20, "logo.bin": 32 * 1024}
 DEFAULT_CEILING = 2**20
 LONG = "--long=31"  # a window big enough to reach anywhere in system.img
 
@@ -66,6 +68,23 @@ def make_patch(stock, new, out):
         zstd("-d", f"--patch-from={stock}", LONG, out, "-o", back)
         if sha256_of(back) != sha256_of(new):
             sys.exit(f"the patch for {new} doesn't rebuild it")
+
+
+def unpack_stock(stock_zip, dest):
+    """Unzip the stock firmware into dest and return the folder that holds its
+    scatter. Only the pinned release is accepted: the manifest tells the
+    installer which stock firmware the patches apply to, so the patches must
+    be made from exactly that."""
+    got = sha256_of(stock_zip)
+    if got != STOCK_SHA256:
+        sys.exit(f"{stock_zip} has SHA-256 {got}; the kit is made from stock "
+                 f"3.2.1, {STOCK_SHA256}")
+    with zipfile.ZipFile(stock_zip) as z:
+        z.extractall(dest)
+    for folder, _dirs, names in os.walk(dest):
+        if package_rom.SCATTER in names:
+            return folder
+    sys.exit(f"{stock_zip} has no {package_rom.SCATTER}")
 
 
 def build(stock_dir, rom_dir, info, version, tag, out_dir,
@@ -114,11 +133,10 @@ def build(stock_dir, rom_dir, info, version, tag, out_dir,
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--stock", required=True, help="the stock firmware, unzipped")
     ap.add_argument("--rom", required=True,
                     help="the built rom_y2.zip (its .info.json sits beside it)")
     ap.add_argument("--stock-zip", required=True,
-                    help="the stock rom_y2.zip as downloaded, for its SHA-256")
+                    help="the stock 3.2.1 rom_y2.zip, exactly as downloaded")
     ap.add_argument("--version", required=True, help="kit version, like 1.0.0")
     ap.add_argument("--tag", required=True, help="the git tag it was built from")
     ap.add_argument("--out", required=True, help="folder for the kit")
@@ -128,11 +146,13 @@ def main():
             info = json.load(f)
     except FileNotFoundError:
         sys.exit(f"no {a.rom}.info.json: build the ROM with a boot splash")
-    with tempfile.TemporaryDirectory() as rom_dir:
+    with tempfile.TemporaryDirectory() as tmp:
+        stock_dir = unpack_stock(a.stock_zip, os.path.join(tmp, "stock"))
+        rom_dir = os.path.join(tmp, "rom")
         with zipfile.ZipFile(a.rom) as z:
             z.extractall(rom_dir)
-        manifest = build(a.stock, rom_dir, info, a.version, a.tag, a.out,
-                         sha256_of(a.stock_zip), os.path.getsize(a.stock_zip))
+        manifest = build(stock_dir, rom_dir, info, a.version, a.tag, a.out,
+                         STOCK_SHA256, os.path.getsize(a.stock_zip))
     for f in manifest["files"]:
         if "patch" in f:
             print(f"{f['patch']['size']:>10} bytes  {f['patch']['name']}")
