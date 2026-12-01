@@ -60,6 +60,18 @@ class HelpSupportMenuTest(unittest.TestCase):
             menu)
         self.assertIn('#include "y2_support_qr.h"', text)
 
+    def test_viewport_starts_zeroed(self):
+        # viewport_set_fullscreen leaves vp->buffer as it is, and
+        # lcd_init_viewport takes a non-NULL one as the framebuffer: an
+        # uninitialized stack viewport crashed Rockbox on the device
+        # (SIGSEGV in lcd_clear_viewport). viewport_set_defaults NULLs it;
+        # set_fullscreen needs a zeroed viewport.
+        with open(os.path.join(ROOT, 'rockbox', 'apps', 'menus', 'main_menu.c')) as f:
+            text = f.read()
+        draw = text[text.index('static void draw_help_support('):]
+        draw = draw[:draw.index('viewport_set_fullscreen(')]
+        self.assertIn('struct viewport vp = { 0 };', draw)
+
 
 if __name__ == '__main__':
     unittest.main()
