@@ -330,15 +330,19 @@ plugged in only after they start.
 - How downloads are cached and resumed.
 - The exact wording of error messages, in the voice of the screens above.
 
-## Open questions for Ben
+## Decided by Ben, 2026-12-01
 
-1. **The app's name,** as shown in the title bar, the Dock and the installer.
-2. **Signing the app itself.** Without an Apple Developer account
-   (notarization) and a Windows code-signing certificate, both systems show a
-   scary warning before a non-technical user can open the app.
-3. **Which key is the release key:** the existing `keys/platform.pk8` that
-   Ben's test Y2 runs, or a new one made for release.
-4. **The logo source files, and whether they may be committed.** The app
-   needs the white-STUDIO lockup and the TK mark. CI needs the default boot
-   logo in the repo, which is public. Is the boot logo the same white-STUDIO
-   lockup, and is it OK to commit these files?
+1. **The app's name:** TEKNAL STUDIO Y2 Updater, in the title bar, the Dock
+   and the installer.
+2. **Signing the app itself:** none for now. Ben is getting an Apple Developer
+   account; a Windows code-signing certificate comes later. Until then both
+   systems warn before the app opens, which is fine on Ben's own machines and
+   not for handing to users.
+3. **The release key:** a new key made only for releases, kept in GitHub
+   secrets and Ben's password manager. `keys/platform.pk8` stays for test
+   builds.
+4. **Logo files:** the default boot logo is the stacked lockup with white
+   STUDIO, committed as `themes/boot-logo.png`. The app's icon is a drawn Y2
+   with the TK mark on its screen (`assets/icon/` in `y2-installer`).
+5. **The app's license:** GPL-3.0-or-later. The TEKNAL STUDIO name and logos
+   are not licensed for reuse.
