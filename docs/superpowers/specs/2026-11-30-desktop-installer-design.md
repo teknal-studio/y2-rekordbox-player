@@ -346,3 +346,35 @@ plugged in only after they start.
    with the TK mark on its screen (`assets/icon/` in `y2-installer`).
 5. **The app's license:** GPL-3.0-or-later. The TEKNAL STUDIO name and logos
    are not licensed for reuse.
+
+## Decided by Ben, 2026-12-02: the flasher is bundled, not downloaded
+
+This replaces "Mac flashing" above and the Mac half of flashing approach A.
+
+**Why.** The Mac flasher test passed: `InnioasisUpdater --flash-cli` runs with
+no window when another program starts it. But the download the design relied
+on, `manufacturer_tool.dmg` in `y1-community/supplemental-apks` release `1.0`,
+has been removed (404 on 2026-12-02), and it was Innioasis's app, which we
+can't host. A new user would have no way to get the flasher.
+
+**What.** The app ships its own flasher, built from open source, as a helper
+program inside the app (a Tauri sidecar):
+
+- The engine is the `--flash-cli` worker of the community's Updater CE
+  (`y1-community/updater-ce-neo`: `src/` under MIT, `vendor/mtkclient` under
+  GPL-3), pinned to one commit. It is the same engine and the same line
+  protocol as the manufacturer's 1.1.7 tool, whose mtkclient fork it vendors.
+- **Not upstream mtkclient, and not our own write logic.** The community's
+  notes say upstream differs "exactly where installs succeed or fail" on this
+  chip: preloader mode, the legacy write path, the address probe against the
+  device's own MBR/EBR, the preloader written last. We build their engine; we
+  don't rewrite it.
+- It is frozen with PyInstaller (Python, PySide6's QtCore, pyusb, libusb) and
+  adds roughly 80 MB to the app.
+- The engine waits for a device forever, so the app keeps its own timer.
+- The same engine runs on Windows, so plan 3 may not need SP Flash Tool. x64
+  Windows still needs the MediaTek driver.
+
+**What this costs.** We now build and ship the flashing code, so a bad build
+of it is ours. The check is unchanged: nothing reaches a user before a real
+flash on Ben's Y2, with his OK, using the app's own bundled flasher.
