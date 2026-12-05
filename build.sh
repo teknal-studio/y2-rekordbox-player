@@ -13,8 +13,9 @@
 #   OUT=dir           output folder (default build/out)
 #   ADB=1             test build with root ADB on: build/out/rom_y2_adb.zip
 #                     (adbd comes from ADB_FROM, default sources/base/x/boot.img)
-#   SPLASH_LOGO=png   boot logo and animation (default sources/teknal-logo.png
-#                     when it exists; SPLASH_LOGO= keeps the stock splash).
+#   SPLASH_LOGO=png   boot logo and animation (default themes/boot-logo.png,
+#                     or sources/teknal-logo.png, whichever exists;
+#                     SPLASH_LOGO= keeps the stock splash).
 #                     Needs Pillow on the host.
 #   NO_SYSTEM_UID=1   Rockbox without the system user, for a test install
 #                     on a firmware that isn't ours (no ROM is built)
@@ -46,12 +47,15 @@ in_docker bash rom/build_rockbox.sh "/repo/$OUT/rockbox"
 echo "== ROM"
 [ -f "$BASE/MT6582_Android_scatter.txt" ] || die "no stock firmware in $BASE"
 [ -f keys/platform.pk8 ] || in_docker bash rom/make_keys.sh keys
-SPLASH_LOGO=${SPLASH_LOGO-sources/teknal-logo.png}
+if [ -z "${SPLASH_LOGO+set}" ]; then
+  SPLASH_LOGO=themes/boot-logo.png
+  [ -f "$SPLASH_LOGO" ] || SPLASH_LOGO=sources/teknal-logo.png
+fi
 SPLASH=
 if [ -n "$SPLASH_LOGO" ] && [ -f "$SPLASH_LOGO" ]; then
   echo "== boot splash from $SPLASH_LOGO"
   python3 -I tools/make_splash.py "$SPLASH_LOGO" "$OUT/splash" \
-    --stock-logo-bin "$BASE/logo.bin"
+    --stock-logo-bin "$BASE/logo.bin" --pad-to 658280
   SPLASH="/repo/$OUT/splash"
 fi
 in_docker python3 rom/build_rom.py \

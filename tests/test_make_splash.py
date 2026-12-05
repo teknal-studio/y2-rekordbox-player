@@ -140,6 +140,15 @@ class ZipTest(unittest.TestCase):
             self.assertNotIn('/', ms.PAD_NAME)
             self.assertEqual(len([n for n in z.namelist() if n.startswith('part0/')]), 40)
 
+    def test_padding_has_no_zero_bytes(self):
+        # debugfs stores an all-zero block as a hole, and a hole has no place
+        # in system.img for the desktop app to write a new animation into.
+        ms.write_zip(self.frames, self.path, W, H, 20, 85, pad_to=658280)
+        with zipfile.ZipFile(self.path) as z:
+            pad = z.read(ms.PAD_NAME)
+        self.assertGreater(len(pad), 4096)
+        self.assertEqual(pad.count(0), 0)
+
     def test_no_padding_when_already_too_big(self):
         size = ms.write_zip(self.frames, self.path, W, H, 20, 85, pad_to=100)
         self.assertGreater(size, 100)

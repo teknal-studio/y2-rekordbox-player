@@ -1,4 +1,5 @@
 """rom/build_rom.py: the parts that don't need debugfs or the Android tools."""
+import json
 import os
 import tempfile
 import unittest
@@ -162,3 +163,118 @@ class FirstBootDefaults(unittest.TestCase):
         # stock Rockbox on Android scans /sdcard, the Y2's internal storage
         self.assertEqual(self.cfg["database scan paths"], "/storage/sdcard1")
         self.assertNotIn("database path", self.cfg)  # stays internal, card untouched
+
+
+EXTENTS = """\
+debugfs 1.46.5 (30-Dec-2021)
+Level Entries       Logical        Physical Length Flags
+ 0/ 1   1/  1     0 -   160   9000              161
+ 1/ 1   1/  2     0 -    99  12000 -  12099    100
+ 1/ 1   2/  2   100 -   160  20000 -  20060     61
+"""
+# as debugfs printed it for a 63-block file in a built system.img
+EXTENTS_FLAT = """\
+debugfs 1.46.5 (30-Dec-2021)
+Level Entries       Logical        Physical Length Flags
+ 0/ 0   1/  2     0 -     0  32767 -  32767      1
+ 0/ 0   2/  2     1 -    62  63650 -  63711     62
+"""
+EXTENTS_HOLE = """\
+Level Entries       Logical        Physical Length Flags
+ 0/ 0   1/  2     0 -     9  32767 -  32776     10
+ 0/ 0   2/  2    20 -    29  63650 -  63659     10
+"""
+
+
+class Extents(unittest.TestCase):
+    def test_leaf_rows_in_file_order_as_bytes(self):
+        self.assertEqual(build_rom.parse_extents(EXTENTS, 4096),
+                         [(12000 * 4096, 100 * 4096), (20000 * 4096, 61 * 4096)])
+
+    def test_single_block_extent(self):
+        self.assertEqual(build_rom.parse_extents(EXTENTS_FLAT, 4096),
+                         [(32767 * 4096, 4096), (63650 * 4096, 62 * 4096)])
+
+    def test_rejects_a_file_with_a_hole(self):
+        with self.assertRaises(SystemExit) as e:
+            build_rom.parse_extents(EXTENTS_HOLE, 4096)
+        self.assertIn("hole", str(e.exception))
+
+    def test_a_row_whose_length_disagrees_is_not_called_a_hole(self):
+        bad = " 0/ 0   1/  1     0 -     9  32767 -  32776     12 \n"
+        with self.assertRaises(SystemExit) as e:
+            build_rom.parse_extents(bad, 4096)
+        self.assertNotIn("hole", str(e.exception))
+        self.assertIn("12", str(e.exception))
+
+    def test_rejects_output_with_no_extents(self):
+        with self.assertRaises(SystemExit):
+            build_rom.parse_extents("debugfs 1.46.5 (30-Dec-2021)\n", 4096)
+
+    def test_clips_the_last_range_to_the_file_size(self):
+        r = build_rom.clip_ranges([(4096, 8192), (40960, 4096)], 8192 + 10)
+        self.assertEqual(r, [(4096, 8192), (40960, 10)])
+
+    def test_rejects_ranges_shorter_than_the_file(self):
+        with self.assertRaises(SystemExit):
+            build_rom.clip_ranges([(4096, 4096)], 5000)
+
+    def test_reads_ranges_in_order(self):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"aaaaBBBBccccDDDD")
+            f.flush()
+            self.assertEqual(build_rom.read_ranges(f.name, [(12, 4), (4, 2)]), b"DDDDBB")
+
+    def test_block_size_from_the_superblock(self):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b"\0" * (1024 + 24) + (2).to_bytes(4, "little") + b"\0" * 100)
+            f.flush()
+            self.assertEqual(build_rom.block_size(f.name), 4096)
+
+
+class InfoFile(unittest.TestCase):
+    """The .info.json beside a ROM zip describes that zip, or isn't there."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = os.path.join(tmp.name, "rom_y2.zip")
+
+    def test_writes_the_info(self):
+        build_rom.write_info(self.out, {"bootanimation": {"size": 1}})
+        with open(self.out + ".info.json") as f:
+            self.assertEqual(json.load(f), {"bootanimation": {"size": 1}})
+
+    def test_no_info_removes_a_stale_file(self):
+        build_rom.write_info(self.out, {"bootanimation": {"size": 1}})
+        build_rom.write_info(self.out, None)
+        self.assertFalse(os.path.exists(self.out + ".info.json"))
+
+    def test_no_info_and_no_file_is_fine(self):
+        build_rom.write_info(self.out, None)
+
+
+class CheckSplash(unittest.TestCase):
+    """The app replaces the boot animation in place, so its size is fixed."""
+
+    def _folder(self, size):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, "bootanimation.zip"), "wb") as f:
+            f.write(b"\0" * size)
+        return tmp.name
+
+    def test_slot_size_is_the_stock_files(self):
+        self.assertEqual(build_rom.BOOTANIMATION_SIZE, 658280)
+
+    def test_accepts_the_exact_size(self):
+        build_rom.check_splash(self._folder(658280))
+
+    def test_rejects_a_smaller_animation(self):
+        with self.assertRaises(SystemExit) as e:
+            build_rom.check_splash(self._folder(658279))
+        self.assertIn("658280", str(e.exception))
+
+    def test_rejects_a_bigger_animation(self):
+        with self.assertRaises(SystemExit):
+            build_rom.check_splash(self._folder(658281))

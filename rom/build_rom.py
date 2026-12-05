@@ -34,7 +34,9 @@ would leave Android refusing the re-signed apps.
 """
 import argparse
 import hashlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -53,6 +55,9 @@ ROCKBOX_APK = "/priv-app/org.rockbox.apk"
 ROCKBOX_LIB = "/lib/librockbox.so"
 ROCKBOX_LIBDIR = "/lib/rockbox"
 BOOTANIMATION = "/media/bootanimation.zip"
+# The desktop app swaps in a user's boot animation by writing over this file
+# in place, so every build's file is the same size: the stock one's.
+BOOTANIMATION_SIZE = 658280
 # stock 3.2.1's init.rc runs /system/xbin/vold; /system/bin/vold is the same
 # binary (the SPYCE base ran that one). Both get the patch, each keeping its
 # stock mode, group and label.
@@ -235,6 +240,98 @@ def add_resources(src, dst, tree, extra):
             zout.write(local, name)
 
 
+def check_splash(folder):
+    """Stop unless the splash folder's boot animation is exactly the slot size
+    (tools/make_splash.py --pad-to)."""
+    path = os.path.join(folder, "bootanimation.zip")
+    size = os.path.getsize(path)
+    if size != BOOTANIMATION_SIZE:
+        sys.exit(f"{path} is {size} bytes; the boot animation must be exactly "
+                 f"{BOOTANIMATION_SIZE} (make_splash.py --pad-to "
+                 f"{BOOTANIMATION_SIZE}; a smaller or simpler logo if it's too big)")
+
+
+EXTENT_ROW = re.compile(
+    r"^\s*\d+/\s*\d+\s+\d+/\s*\d+\s+(\d+)\s*-\s*(\d+)\s+(\d+)\s*-\s*(\d+)\s+(\d+)\s*")
+
+
+def parse_extents(text, block_size):
+    """debugfs dump_extents output -> the file's (offset, length) byte ranges
+    in the image, in file order. Only leaf rows count: an index row has one
+    physical block, not a range. A file with a hole is refused, since a hole
+    has nowhere to write to."""
+    rows = sorted(tuple(map(int, m.groups()))
+                  for m in map(EXTENT_ROW.match, text.splitlines()) if m)
+    if not rows:
+        sys.exit("debugfs listed no extents")
+    ranges, expect = [], 0
+    for first, last, phys, _phys_last, length in rows:
+        if last - first + 1 != length:
+            sys.exit(f"can't read debugfs's extent row for blocks {first}-{last}: "
+                     f"it gives a length of {length}")
+        if first != expect:
+            sys.exit(f"the file has a hole at block {expect}")
+        ranges.append((phys * block_size, length * block_size))
+        expect = last + 1
+    return ranges
+
+
+def clip_ranges(ranges, size):
+    """Cut ranges so they add up to exactly size bytes (a file's last block
+    is rarely full)."""
+    out, left = [], size
+    for offset, length in ranges:
+        if left <= 0:
+            break
+        out.append((offset, min(length, left)))
+        left -= length
+    if left > 0:
+        sys.exit(f"the extents hold {size - left} bytes, the file is {size}")
+    return out
+
+
+def read_ranges(img, ranges):
+    with open(img, "rb") as f:
+        parts = []
+        for offset, length in ranges:
+            f.seek(offset)
+            parts.append(f.read(length))
+    return b"".join(parts)
+
+
+def block_size(img):
+    """An ext4 image's block size, from its superblock."""
+    with open(img, "rb") as f:
+        f.seek(1024 + 24)
+        return 1024 << int.from_bytes(f.read(4), "little")
+
+
+def bootanimation_info(img, local):
+    """Where the boot animation sits in the built image, for the desktop app,
+    checked against the file that went in."""
+    out = subprocess.run(["debugfs", "-R", f"dump_extents {BOOTANIMATION}", img],
+                         text=True, capture_output=True, check=True).stdout
+    ranges = clip_ranges(parse_extents(out, block_size(img)), BOOTANIMATION_SIZE)
+    with open(local, "rb") as f:
+        if read_ranges(img, ranges) != f.read():
+            sys.exit(f"{BOOTANIMATION} isn't where debugfs says it is")
+    return {"bootanimation": {"file": "system.img", "size": BOOTANIMATION_SIZE,
+                              "ranges": [list(r) for r in ranges]}}
+
+
+def write_info(out, info):
+    """Write the ROM zip's .info.json, or with no info, remove it: one left
+    from an earlier build would point at the wrong blocks."""
+    path = out + ".info.json"
+    if info is None:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "w") as f:
+        json.dump(info, f, indent=1)
+        f.write("\n")
+
+
 def sha256_of(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
@@ -279,6 +376,7 @@ def main():
     img = os.path.join(rom, "system.img")
     edit = ImageEdit(work)
     if a.splash:
+        check_splash(a.splash)
         shutil.copyfile(os.path.join(a.splash, "logo.bin"), os.path.join(rom, "logo.bin"))
         edit.put(BOOTANIMATION, os.path.join(a.splash, "bootanimation.zip"),
                  replace=exists(img, BOOTANIMATION))
@@ -389,7 +487,12 @@ def main():
         with open(boot, "wb") as f:
             f.write(data)
         print("test build: root ADB on")
+    write_info(a.out, None)  # an old one would describe another build
     package_rom.main(rom, a.out)
+    if a.splash:
+        # for rom/make_kit.py: where the desktop app writes a user's animation
+        write_info(a.out, bootanimation_info(
+            img, os.path.join(a.splash, "bootanimation.zip")))
 
 
 if __name__ == "__main__":
