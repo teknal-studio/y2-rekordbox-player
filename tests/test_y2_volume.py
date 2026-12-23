@@ -111,10 +111,27 @@ class VolumePlayback(unittest.TestCase):
         check(['wheel:1', '+', 'tick'], 2)
         check(['limit:3'] + ['wheel:1'] * 5, 3)
 
+    def test_player_limits(self):
+        for events, expected in [
+                (['limit:9', '+', 'repeat', 'repeat'], 9),
+                (['limit:9', 'wheel:1', 'tick', '+', 'wheel:1'], 9),
+                (['limit:9', 'native:-510'], 9),
+                (['limit:9', 'external:14', '+', 'wheel:1'], 14),
+                (['limit:9', 'external:14', '-', 'wheel:-1'], 12),
+                (['limit:9', 'limit:11', '+', '+', '+', '+'], 11)]:
+            with self.subTest(events=events):
+                trace = replay('20:8', 'tick', *events, 'drain')
+                self.assertEqual(trace[-1], f'bar {expected} audio {expected}')
+
+    def test_startup_limit(self):
+        trace = replay('20:8:pending', '+', 'repeat', '-', 'limit:9', 'drain')
+        self.assertEqual(trace, ['initial 8', 'write 9', 'level 9',
+                                 'write 8', 'level 8', 'bar 8 audio 8'])
+
     def test_wheel_wiring(self):
         misc = (Path(ROOT) / 'rockbox/apps/misc.c').read_text()
         adjust = misc.split('void adjust_volume_ex(', 1)[1].split('\n}', 1)[0]
-        self.assertIn('pcm_y2_volume(steps,', adjust)
+        self.assertIn('pcm_y2_volume(steps)', adjust)
         self.assertNotIn('setvol();', adjust.split('#else', 1)[0])
         wps = (Path(ROOT) / 'rockbox/apps/gui/wps.c').read_text()
         action = wps.split('case ACTION_WPS_VOLDOWN:', 1)[1].split('FOR_NB_SCREENS', 1)[0]

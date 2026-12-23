@@ -26,9 +26,9 @@ static int live, prescale, writes;
 #define audiohw_set_treble(value) ((void)(value))
 static void audiohw_set_prescaler(int value) { prescale = value; }
 
-int pcm_y2_volume(int steps, int limit)
+int pcm_y2_volume(int steps)
 {
-    assert(steps == 0 && limit == 20);
+    assert(steps == 0);
     return live;
 }
 

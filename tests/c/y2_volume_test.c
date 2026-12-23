@@ -25,6 +25,12 @@ int main(int argc, char **argv)
             assert(y2_empty(v) == (n == 0));
             assert(y2_fill(v, 173) == (int)(n * 8.65 + .5));
         }
+        for (int cap = -99; cap <= 0; ++cap)
+        {
+            int n = y2_limit_position(cap);
+            assert(y2_adjust(-99, n) <= cap);
+            assert(n == 20 || y2_adjust(-99, n + 1) > cap);
+        }
         assert(y2_fill(-49, 173) == 87);
     }
     return 0;
