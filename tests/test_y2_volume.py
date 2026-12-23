@@ -56,6 +56,14 @@ class VolumeState(unittest.TestCase):
         self.assertEqual(replay('20:10', 'reject', 'native:0'),
                          ['initial 10', 'write 20', 'level 10'])
 
+    def test_restart_during_system_mute(self):
+        self.assertEqual(replay('8:0', '+', 'mute', 'external:0', 'restart', '+',
+                                'gain', 'external:1', 'unmute', 'gain'),
+                         ['initial 0', 'write 1', 'level 1', 'level 0', 'initial 0',
+                          'gain 0.0 0.0', 'level 1', 'gain 0.4 0.4'])
+        self.assertEqual(replay('8:0', '+', 'mute', 'restart', 'external:2', 'unmute'),
+                         ['initial 0', 'write 1', 'level 1', 'level 0', 'initial 0', 'level 5'])
+
     def test_restore(self):
         self.assertEqual(replay('8:0', '+', '+', 'restart', 'max:15', 'restart'),
                          ['initial 0', 'write 1', 'level 1', 'level 2', 'initial 2',

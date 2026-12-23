@@ -6,12 +6,13 @@ import tempfile
 import unittest
 
 from helpers import ROOT
-import make_hold_icon
 
 try:
     from PIL import Image
 except ImportError:
     Image = None
+else:
+    import make_hold_icon
 
 
 @unittest.skipIf(Image is None, 'needs Pillow')
