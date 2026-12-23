@@ -95,3 +95,33 @@ class VolumePlayback(unittest.TestCase):
         self.assertIn('RockboxPCM.volumeKey(', fb)
         self.assertNotIn('adjustStreamVolume', fb)
         self.assertIn('unregisterReceiver(', (src / 'Y2VolumePort.java').read_text())
+
+    def test_wheel_queue(self):
+        # Dispatch W1 while W2 is pending, then enqueue W3 behind any echo.
+        def check(events, expected):
+            trace = replay('8:0', 'tick', *events, 'drain')
+            self.assertEqual(trace[-1], 'bar %d audio %d' % (expected, expected))
+            return trace
+
+        trace = check(['wheel:1', 'wheel:1', 'tick', 'wheel:1'], 3)
+        self.assertFalse(any(line.startswith('level ') for line in trace))
+        check(['wheel:1'] * 22 + ['wheel:-1'] * 18, 2)
+        check(['wheel:1', 'wheel:-1'] * 8, 0)
+        check(['wheel:1', '+', 'tick', 'wheel:1', '-', 'echo'], 2)
+        check(['wheel:1', '+', 'tick'], 2)
+        check(['limit:3'] + ['wheel:1'] * 5, 3)
+
+    def test_wheel_wiring(self):
+        misc = (Path(ROOT) / 'rockbox/apps/misc.c').read_text()
+        adjust = misc.split('void adjust_volume_ex(', 1)[1].split('\n}', 1)[0]
+        self.assertIn('pcm_y2_volume(steps,', adjust)
+        self.assertNotIn('setvol();', adjust.split('#else', 1)[0])
+        wps = (Path(ROOT) / 'rockbox/apps/gui/wps.c').read_text()
+        action = wps.split('case ACTION_WPS_VOLDOWN:', 1)[1].split('FOR_NB_SCREENS', 1)[0]
+        self.assertIn('#ifndef INNIOASIS_Y2\n                setvol();', action)
+
+    def test_muted_wheel_queue(self):
+        trace = replay('8:0', 'tick', '+', 'mute', 'wheel:1', 'drain', 'gain',
+                       'unmute', 'drain', 'gain')
+        self.assertEqual(trace[-5:], ['bar 0 audio 0', 'gain 0.0 0.0', 'level 1',
+                                      'bar 1 audio 1', 'gain 0.4 0.4'])
