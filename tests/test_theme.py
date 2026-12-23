@@ -22,6 +22,7 @@ class ThemeTest(unittest.TestCase):
                       self.wps, re.M)
         self.assertIsNotNone(m, 'no vertical volume bar')
         x, y, w, h, bw, bh = map(int, m.groups())
+        self.assertEqual((x, y, w, h), (467, 80, 9, 175))
         self.assertEqual((bw, bh), (w, h))
         self.assertLessEqual(x + w, 480)          # on screen
         self.assertGreaterEqual(x, 460)           # at the right edge
