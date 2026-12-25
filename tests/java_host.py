@@ -14,7 +14,8 @@ from helpers import ROOT
 
 IMAGE = 'y2-rockbox-build'
 SRC = 'rockbox/android/y1/src/org/rockbox'
-JAVA_FILES = ['Y2Pdb.java', 'Y2PlaylistWriter.java', 'Y2PlaylistStore.java', 'Y2Hold.java', 'Y2StartGate.java']
+JAVA_FILES = ['Y2Pdb.java', 'Y2PlaylistWriter.java', 'Y2PlaylistStore.java', 'Y2Hold.java', 'Y2StartGate.java',
+              'Y2Volume.java', 'Y2VolumeController.java', 'Y2VolumeReplay.java']
 
 _classes = None
 
