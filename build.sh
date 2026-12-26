@@ -9,6 +9,7 @@
 # On the first run it makes our platform signing key in keys/ (git-ignored).
 #
 # Environment:
+#   Y2_FIRMWARE_VERSION=release identifier (unset shows Version unknown)
 #   BASE=dir          stock firmware folder (default sources/stock-3.2.1/x)
 #   OUT=dir           output folder (default build/out)
 #   ADB=1             test build with root ADB on: build/out/rom_y2_adb.zip
@@ -29,6 +30,7 @@ WHAT=${1:-rom}
 
 die() { echo "build.sh: $*" >&2; exit 1; }
 in_docker() { docker run --rm --platform linux/amd64 -v "$PWD":/repo -w /repo \
+  -e Y2_FIRMWARE_VERSION="${Y2_FIRMWARE_VERSION:-}" \
   -e NO_SYSTEM_UID="${NO_SYSTEM_UID:-}" "$IMAGE" "$@"; }
 
 command -v docker >/dev/null || die "needs Docker"

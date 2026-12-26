@@ -12,6 +12,7 @@ B=$SRC/android/y1/build
 mkdir -p "$OUT"
 rm -rf "$SRC" && cp -a /repo/rockbox/. "$SRC" && rm -rf "$SRC/.git"
 cd "$SRC"
+python3 /repo/rom/firmware_version.py > apps/y2_firmware_version.h
 if [ -n "${NO_SYSTEM_UID:-}" ]; then
   sed -i 's/ *android:sharedUserId="android.uid.system"//' android/y1/AndroidManifest.xml
   ! grep -q sharedUserId android/y1/AndroidManifest.xml

@@ -62,6 +62,14 @@ jobs:
           printf '%s\n' "$CERT" > keys/platform.x509.pem
           chmod 600 keys/platform.pk8
 
+      - name: Identify firmware
+        run: |
+          version=""
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          echo "Y2_FIRMWARE_VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Build the ROM
         run: |
           [ -f themes/boot-logo.png ] || { echo "::error::commit the default boot logo at themes/boot-logo.png before releasing"; exit 1; }
@@ -73,7 +81,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           python3 rom/make_kit.py \
             --rom build/out/rom_y2.zip --stock-zip stock.zip \
-            --version "${TAG#v}" --tag "$TAG" --out kit
+            --version "${Y2_FIRMWARE_VERSION:-${TAG#v}}" --tag "$TAG" --out kit
           python3 rom/check_release_files.py kit
 
       - name: Publish
