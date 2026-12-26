@@ -49,3 +49,17 @@ int main(void) {
                             str(Path(ROOT, 'rockbox/apps')), '-x', 'c', '-',
                             '-o', exe], input=source, text=True, check=True)
             subprocess.run([exe], check=True)
+
+    def test_label_stays_on_right_in_rtl_menu(self):
+        # Exercise the actual drawing code with a host screen, as in the
+        # native volume tests. The target headers require the Android build.
+        bitmap = Path(ROOT, 'rockbox/apps/gui/bitmap/list.c').read_text()
+        start = bitmap.index('static struct viewport version_vp;')
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'version_draw.inc').write_text(
+                bitmap[start:bitmap.index('\n}', start) + 2])
+            exe = Path(tmp, 'version_draw')
+            subprocess.run(['cc', '-std=c99', '-Wall', '-Werror', '-I', tmp,
+                            '-Irockbox/apps', 'tests/c/y2_version_draw_test.c',
+                            '-o', exe], cwd=ROOT, check=True)
+            subprocess.run([exe], cwd=tmp, check=True)
