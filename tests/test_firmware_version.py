@@ -1,4 +1,4 @@
-"""The Y2 release identifier crosses the shell/C boundary unchanged."""
+"""Y2 firmware version generation and main menu title layout."""
 import os
 from pathlib import Path
 import subprocess
@@ -38,11 +38,7 @@ int main(void) {
     assert(!strcmp(y2_version_label(""), "Version unknown"));
     assert(!strcmp(y2_version_label(Y2_FIRMWARE_VERSION), "1.2.3-rc.2+7"));
     assert(!strcmp(y2_version_label("2.0"), "2.0"));
-    assert(y2_label_height(330, 24) == 24);
-    assert(y2_label_height(48, 24) == 24);
-    assert(y2_label_height(47, 24) == 0);
-    assert(y2_label_x(480, 100) == 380);
-    assert(y2_label_x(480, 510) == 0);
+    assert(!strcmp(y2_version_label(NULL), "Version unknown"));
 }
 '''
             subprocess.run(['cc', '-std=c99', '-Wall', '-Werror', '-I',
@@ -50,14 +46,23 @@ int main(void) {
                             '-o', exe], input=source, text=True, check=True)
             subprocess.run([exe], check=True)
 
-    def test_label_stays_on_right_in_rtl_menu(self):
-        # Exercise the actual drawing code with a host screen, as in the
-        # native volume tests. The target headers require the Android build.
-        bitmap = Path(ROOT, 'rockbox/apps/gui/bitmap/list.c').read_text()
-        start = bitmap.index('static struct viewport version_vp;')
+    def test_version_shares_title_row(self):
+        # Compile the list geometry and native title renderer against a host
+        # screen. The Android headers are only available in the target build.
+        gui = Path(ROOT, 'rockbox/apps/gui')
+        generic = (gui / 'list.c').read_text()
+        bitmap = (gui / 'bitmap/list.c').read_text()
+        header = (gui / 'list.h').read_text()
+        layout = generic[generic.index('static void list_init_viewports('):
+                         generic.index('void list_init_item_height(')]
+        info = header[header.index('struct list_putlineinfo_t {'):
+                      header.index('typedef void list_draw_item(')]
+        version = bitmap[bitmap.index('static struct viewport version_vp;'):
+                         bitmap.index('\n#endif', bitmap.index('static void y2_draw_version('))]
+        title = bitmap[bitmap.index('static void _default_listdraw_fn('):
+                       bitmap.index('void list_draw(')]
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, 'version_draw.inc').write_text(
-                bitmap[start:bitmap.index('\n}', start) + 2])
+            Path(tmp, 'version_draw.inc').write_text('\n'.join((info, layout, version, title)))
             exe = Path(tmp, 'version_draw')
             subprocess.run(['cc', '-std=c99', '-Wall', '-Werror', '-I', tmp,
                             '-Irockbox/apps', 'tests/c/y2_version_draw_test.c',
