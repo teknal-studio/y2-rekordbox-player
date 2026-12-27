@@ -34,6 +34,7 @@ class NativeUnplug(unittest.TestCase):
 
     def test_playback_transitions(self):
         apps = Path(ROOT) / 'rockbox/apps'
+        firmware = apps.parent / 'firmware'
         playback = (apps / 'playback.c').read_text()
         misc = (apps / 'misc.c').read_text()
         with tempfile.TemporaryDirectory() as directory:
@@ -44,6 +45,10 @@ class NativeUnplug(unittest.TestCase):
             (tmp / 'headphones.inc').write_text(function(misc, 'static void hp_unplug_change('))
             (tmp / 'play_key.inc').write_text(section(
                 misc, 'case BUTTON_MULTIMEDIA_PLAYPAUSE:', 'case BUTTON_MULTIMEDIA_NEXT:'))
+            target = (firmware / 'target/hosted/android/pcm-android.c').read_text()
+            (tmp / 'mixer.inc').write_text(
+                function(target, 'bool pcm_y2_prepare_channel(')
+                + function((firmware / 'pcm_mixer.c').read_text(), 'void mixer_channel_play_data('))
             exe = tmp / 'unplug'
             result = subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror',
                                      '-pthread', '-I', tmp, '-I', apps,
