@@ -2,6 +2,24 @@
 
 Results from one Innioasis Y2 (stock firmware FM_3.2.4, MT6582, Android 4.4.2) with a 512 GB exFAT microSD holding a full rekordbox USB export, October–November 2026.
 
+## Y2 startup progress
+
+The still and spinning record run before the Rockbox home screen can
+report live work. For both a first boot after flashing and a repeat boot,
+time power-on to the first **STARTING UP** frame separately from that
+frame to the first usable screen. Record the card and export state with
+each measurement. Neither interval has been measured on hardware for YF-6.
+
+The archive count includes folders. A database step counts index work,
+not tracks. When a count pauses, only the dots should move. A repeat boot
+with current player files and an existing configuration should skip
+unpacking and defaults. Waking the screen should return directly to the player.
+
+On-device checks still outstanding include the artwork transition, slow
+storage with and without a card, a database update, a setup warning, USB
+and playlist handovers, and the first interactive frame for the menu,
+restored playback and a prompt. Check the wheel, hold and volume after wake.
+
 ## USB storage
 
 - Stock and Y2-Rockbox present pure USB mass storage (`0BB4:0001`), no ADB, with two LUNs: LUN 0 is internal storage (5.9 GB FAT32, no partition table), LUN 1 is the microSD as a whole disk (MBR).
