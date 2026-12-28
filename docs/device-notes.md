@@ -99,3 +99,12 @@ config: the Y2 turns off after 15 minutes stopped or paused.
 - So far it has only worked in BROM mode (hold Volume Up + Volume Down while plugging in) with `--preloader preloader_eastaeon82_wet_kk.bin`. The next test is the Updater's plain plug-in method with its DA loader.
 - A backup includes `/data` and device identifiers. Keep it private.
 - Restoring from a backup has not been tested.
+
+## Y2 database rescans — device checks pending
+
+The host tests use fixture mounts and synthetic IDs. The shipping app’s access to the removable card ID and storage usage on a physical Y2 remain unverified.
+
+- Check as the shipping app on Android 4.4. Resolve the single raw `/mnt/media_rw/sdcard1` entry in `/proc/self/mountinfo` through `/sys/dev/block/<major>:<minor>`. For a partition, follow its parent disk. Confirm `device/type` reports SD and the app can read a stable 32-digit hexadecimal `device/cid` across cold boot, reinsertion and USB return. Confirm two cards differ. Keep actual IDs private. An unavailable or ambiguous mapping leaves the card on manual initialization.
+- Start without media, then decline, interrupt and complete first use. Check both initialization routes. With a known card, verify one scan on early and late mount, including when playlist sync runs first. Test Back, reopening Database, Hold, volume and waking the screen on a large library.
+- Compare artist and track lists after editing files off the player and swapping A → B → A. Include matching paths with different ratings and resume positions. Try an empty card and check disk mode during scanning. Check the feature makes no writes to the card.
+- Pull the card during scanning and indexing, replace it immediately, and repeat with a process restart. Verify the old screen closes, no previous library or pending commit prompt appears, and a new scan can finish. Measure peak internal usage with a previous index and replacement present, then test low space. The last complete slot should survive failure.
