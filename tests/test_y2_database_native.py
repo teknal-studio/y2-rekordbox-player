@@ -19,7 +19,7 @@ class DatabaseWorker(unittest.TestCase):
                         '-I', src, src / 'y2_card.c', 'tests/c/y2_database_test.c',
                         '-o', cls.exe], cwd=ROOT, check=True)
 
-    def run_case(self, *cases):
+    def run_case(self, *cases, exe=None):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / 'card').mkdir()
@@ -33,7 +33,7 @@ class DatabaseWorker(unittest.TestCase):
                 '19 1 179:9 / /mnt/media_rw/sdcard1 rw - exfat /dev/card rw\n')
             for case in cases:
                 # Preserve only the card and index files across process restarts.
-                subprocess.run([self.exe, case], cwd=tmp, check=True)
+                subprocess.run([exe or self.exe, case], cwd=tmp, check=True)
 
     def test_card_identity(self):
         self.run_case('identity')
@@ -49,6 +49,38 @@ class DatabaseWorker(unittest.TestCase):
 
     def test_publication_failure(self):
         self.run_case('enroll', 'marker-write-failure', 'restart')
+
+    def test_mount_with_nested_database_screen(self):
+        apps = Path(ROOT) / 'rockbox/apps'
+        root = (apps / 'root_menu.c').read_text()
+        tree = (apps / 'tree.c').read_text()
+        tags = (apps / 'tagtree.c').read_text()
+
+        def function(source, signature):
+            start = source.index(signature + '\n{')
+            return source[start:source.index('\n}', start) + 2]
+
+        tmp = Path(self.tmp.name)
+        token = root.index('static unsigned browser_database;')
+        (tmp / 'browser.inc').write_text('\n'.join([
+            root[token:root.index('#endif', token)],
+            function(root, 'static int browser(void* param)'),
+            function(tags, 'static bool browser_search(struct tagcache_search *tcs, int tag)'),
+            function(tags, 'static struct tagentry* tagtree_get_entry(struct tree_context *c, int id)'),
+            function(tags, 'int tagtree_get_filename(struct tree_context* c, char *buf, int buflen)'),
+            function(tags, 'int tagtree_get_custom_action(struct tree_context* c)'),
+            function(tree, 'static int dirbrowse(void)'),
+        ]))
+        src = apps / 'hosted/android'
+        exe = tmp / 'browser'
+        subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-std=gnu99', '-pthread',
+                        '-DY2_MOUNTS="mountinfo"', '-DY2_SYS="sys"', '-DY2_CARD_ROOT="card"',
+                        '-I', tmp, '-I', src, src / 'y2_card.c', 'tests/c/y2_browser_test.c',
+                        '-o', exe],
+                       cwd=ROOT, check=True)
+        for screen in ('context', 'quick', 'shortcuts', 'unchanged', 'shutdown'):
+            with self.subTest(screen=screen):
+                self.run_case(screen, exe=exe)
 
     def test_superseded_mount(self):
         self.run_case('superseded')
