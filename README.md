@@ -40,8 +40,7 @@ Feature complete. The project builds on Innioasis's own Y2 firmware, **Original 
 - rekordbox playlists in rekordbox order, with folders, and titles in playlist lists. The Y2 rebuilds them by itself when the card has a new rekordbox export (see [Playlists](#playlists)).
 - USB disk mode: plugged into a CDJ-3000 or a computer, the Y2 shares its storage by itself and shows a reminder to eject. The card is the first USB drive and internal storage the second, for players that read only the first drive.
 - Hold, like an iPod's hold switch: hold Back for 4 seconds to lock the click wheel buttons, and again to unlock them. A ring counts down; let go early to cancel. The volume keys stay live, and a red padlock shows on Now Playing.
-- The Rockbox database (browse by Artist, Album, Genre) indexes the card only; its files stay on internal storage. Build it once with Settings → General Settings → Database → Initialize Now.
-
+- The [Rockbox database](#rockbox-database) indexes the card for browsing by Artist, Album and Genre. Its files stay on internal storage.
 - Long sessions: playback ran 1 h 39 min on battery with no drops. The Y2 turns itself off after 15 minutes idle (stopped or paused).
 
 **Still to do:** a release build tested on a second, factory-fresh Y2.
@@ -161,6 +160,16 @@ Flashing replaces the Y2's firmware and erases its internal storage. Back up fir
 4. Put the card back in.
 
 If the updater hangs right after "fuse library not installed" and then times out, another app is holding the Mac's USB devices. On our Mac, quitting Pioneer's `FwUpdateManagerd` and `DJM-A9 AutoLauncherd` fixed it.
+
+## Rockbox database
+
+Insert a microSD card and the Y2 scans it automatically, even on first use. A full scan also runs when the player starts with a card installed and when it returns from USB disk mode. The scan picks up new tracks, tag edits and deletions, with or without a rekordbox export. Rockbox skips files and folders it lacks permission to read or whose paths are too long.
+
+The screen shows tracks found and then database indexing steps. Large libraries can take a while. Press Back to hide progress while scanning continues. Open Music Database to see progress again. When indexing finishes, the screen closes and the library is ready.
+
+If the Y2 can read the card’s hardware ID, it remembers the card after a successful scan. Ratings, play counts and resume positions carry over for tracks at the same path on that card. Moving or renaming a track gives it a fresh history. Cards without a readable ID get a fresh library each time.
+
+If you see “Database not updated”, check the card and free space on the player. Reinsert the card or choose Settings → General Settings → Database → Initialize Now to retry. Update Now also runs a full scan of a ready library.
 
 ## Playlists
 

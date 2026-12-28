@@ -99,3 +99,15 @@ config: the Y2 turns off after 15 minutes stopped or paused.
 - So far it has only worked in BROM mode (hold Volume Up + Volume Down while plugging in) with `--preloader preloader_eastaeon82_wet_kk.bin`. The next test is the Updater's plain plug-in method with its DA loader.
 - A backup includes `/data` and device identifiers. Keep it private.
 - Restoring from a backup has not been tested.
+
+## Y2 database rescans — device checks pending
+
+The host tests use fixture mounts and synthetic IDs. The shipping app’s access to the removable card ID and storage usage on a physical Y2 remain unverified.
+
+- Check as the shipping app on Android 4.4. Resolve the single raw `/mnt/media_rw/sdcard1` entry in `/proc/self/mountinfo` through `/sys/dev/block/<major>:<minor>`. For a partition, follow its parent disk. Confirm `device/type` reports SD and the app can read a stable 32-digit hexadecimal `device/cid` across cold boot, reinsertion and USB return. Confirm two cards differ. Keep actual IDs private. If the mapping is unavailable or ambiguous, check that a full scan still starts and no history carries over between mounts.
+- Start without media and wait for the main menu. Insert a card that has never been indexed, leave the controls alone and verify that progress appears without a prompt. After it closes, open Music Database and check the tracks. Repeat with a card from older firmware, with no rekordbox export and after playlist sync.
+- Boot with a new card and then with a recognized card. Verify one scan per mount. Test Back, reopening Music Database, Hold, volume and waking the screen on a large library. After a failed first scan, verify that reinsertion and Initialize Now both retry.
+- Check whether the app can list protected entries such as `.android_secure` but cannot read them. On a card with a protected folder and an excessively long path, verify that ordinary tracks still appear. If the card root is unreadable, verify that the player shows “Database not updated” and keeps the last complete index.
+- Compare artist and track lists after editing files off the player and swapping A → B → A. Include matching paths with different ratings and resume positions. Try an empty card and check disk mode during scanning. Check the feature makes no writes to the card.
+- Open a track’s context menu in Database, then swap in a known card without pressing a key. Check that progress opens immediately. Repeat with the quick screen and Shortcuts, including reinserting the same card. Closing a screen must never restore the old selection or start playback from it.
+- Pull the card during scanning and indexing, replace it immediately, and repeat with a process restart. Verify the old screen closes, no previous library or pending commit prompt appears, and a new scan can finish. Measure peak internal usage with a previous index and replacement present, then test low space. The last complete slot should survive failure.
