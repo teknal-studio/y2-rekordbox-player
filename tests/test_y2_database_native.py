@@ -119,6 +119,18 @@ class Tagcache(unittest.TestCase):
     def test_buffered_playback_and_outgoing_queue(self):
         self.build_and_run("playback")
 
+    def test_root_entry_stat_errors(self):
+        self.build_and_run("stat")
+
+    def test_child_directory_open_errors(self):
+        self.build_and_run("open")
+
+    def test_track_metadata_errors(self):
+        self.build_and_run("metadata")
+
+    def test_overlong_path(self):
+        self.build_and_run("long")
+
     def test_read_failure(self):
         self.build_and_run("io")
 

@@ -56,13 +56,40 @@ static ssize_t host_write(int fd, const void *data, size_t n)
 }
 #define write host_write
 
+/* Inject one failure per scan. Permission bits alone are unreliable when
+ * running the harness as root in the build image. */
+static int stat_error, open_error, read_error, metadata_error;
+static const char *blocked_dir = "card/private";
+
+static DIR *host_opendir(const char *path)
+{
+    if (open_error && !strcmp(path, blocked_dir)) {
+        errno = open_error;
+        open_error = 0;
+        return NULL;
+    }
+    return opendir(path);
+}
+#define opendir host_opendir
+
+static struct dirent *host_readdir(DIR *dir)
+{
+    struct dirent *entry = readdir(dir);
+    if (!entry && read_error) {
+        errno = read_error;
+        read_error = 0;
+    }
+    return entry;
+}
+#define readdir host_readdir
+
 struct dirinfo { int attribute; long mtime; };
-static bool fail_stat;
 static struct dirinfo dir_get_info(DIR *dir, struct dirent *e)
 {
     (void)dir;
-    if (fail_stat) {
-        errno = EIO;
+    if (stat_error && !strcmp(e->d_name, ".android_secure")) {
+        errno = stat_error;
+        stat_error = 0;
         return (struct dirinfo){0};
     }
     return (struct dirinfo){e->d_type == DT_DIR ? ATTR_DIRECTORY :
@@ -92,6 +119,11 @@ static bool get_metadata_afmt(struct mp3entry *info, int fd, const char *path, i
 {
     (void)fd; (void)type; (void)opts;
     static char artist[64];
+    if (metadata_error && !strcmp(path, "card/private.mp3")) {
+        errno = metadata_error;
+        metadata_error = 0;
+        return false;
+    }
     FILE *f = fopen(path, "r");
     if (!f) return false;
     assert(fgets(artist,sizeof(artist),f));
@@ -237,6 +269,19 @@ static void playback(void)
     assert(idx.tag_seek[tag_playtime]==35000);
 }
 
+static void expect_song(void)
+{
+    mount_card(A);
+    assert(y2_card_ready() && tracks_seen==1 && current_tcmh.tch.entry_count==1);
+    track("card/song.mp3","First",4,0);
+}
+
+static void expect_failure(void)
+{
+    mount_card(A);
+    assert(y2_card_state(NULL)==Y2_FAILED && !y2_card_ready());
+}
+
 int main(int argc, char **argv)
 {
     assert(argc==2);
@@ -260,11 +305,14 @@ int main(int argc, char **argv)
         assert(!mkdir("card/excluded/keep"));
         put("card/excluded/database.ignore","");
         put("card/excluded/skip.mp3","Skip");
+        put("card/excluded/.android_secure","Private");
+        stat_error = EACCES;
         put("card/excluded/keep/database.unignore","");
         put("card/excluded/keep/track.mp3","Keep");
         put("card/unsupported.txt","Other");
         mount_card(A);
         assert(y2_card_ready() && tracks_seen==2 && current_tcmh.tch.entry_count==2);
+        assert(!stat_error);
         track("card/excluded/keep/track.mp3","Keep",0,0);
     } else if (!strcmp(argv[1],"playback")) {
         playback();
@@ -291,16 +339,59 @@ int main(int argc, char **argv)
         track("card/another.mp3","Other",0,0);
         mount_card(B);
         track("card/song.mp3","First",8,0);
+    } else if (!strcmp(argv[1],"stat") || !strcmp(argv[1],"open") ||
+               !strcmp(argv[1],"metadata")) {
+        int *error;
+        if (!strcmp(argv[1],"stat")) {
+            put("card/.android_secure","Private");
+            error = &stat_error;
+        } else if (!strcmp(argv[1],"open")) {
+            assert(!mkdir(blocked_dir));
+            put("card/private/skip.mp3","Private");
+            error = &open_error;
+        } else {
+            put("card/private.mp3","Private");
+            error = &metadata_error;
+        }
+        const int local[] = { EACCES, EPERM, ENAMETOOLONG };
+        for (size_t i=0; i<sizeof(local)/sizeof(local[0]); ++i) {
+            *error = local[i];
+            expect_song();
+            assert(!*error);
+        }
+        const int fatal[] = { EIO, ENODEV, EMFILE, ENFILE, ENOMEM };
+        for (size_t i=0; i<sizeof(fatal)/sizeof(fatal[0]); ++i) {
+            *error = fatal[i];
+            expect_failure();
+            assert(!*error);
+        }
+        *error = EACCES;
+        expect_song(); /* failed scans never displaced the previous history */
+    } else if (!strcmp(argv[1],"long")) {
+        /* Each component fits, but their combined length exceeds curpath.
+         * This host port has no MAX_PATH limit in dir_get_info. */
+        char path[TAGCACHE_BUFSZ+MAX_PATH] = "card";
+        while (strlen(path) < sizeof(curpath)) {
+            size_t len = strlen(path);
+            snprintf(path+len, sizeof(path)-len, "/%0190d", 1);
+            assert(!mkdir(path));
+        }
+        expect_song();
     } else if (!strcmp(argv[1],"io")) {
-        fail_stat = true;
-        mount_card(A);
-        assert(y2_card_state(NULL) == Y2_FAILED);
-        fail_stat = false;
-        mount_card(A);
-        track("card/song.mp3","First",4,0);
+        blocked_dir = "card";
+        open_error = EACCES;
+        expect_failure();
+        assert(!open_error);
+        assert(!mkdir("card/sub"));
+        read_error = EACCES; /* can't trust a partial directory listing */
+        expect_failure();
+        assert(!read_error);
+        read_error = EIO;
+        expect_failure();
+        assert(!read_error);
+        expect_song();
         assert(!rename("card","missing"));
-        mount_card(A);
-        assert(y2_card_state(NULL) == Y2_FAILED);
+        expect_failure();
     } else if (!strcmp(argv[1],"browser")) {
         unsigned original = y2_card_ready();
         assert(y2_card_enter(original));

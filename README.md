@@ -163,7 +163,7 @@ If the updater hangs right after "fuse library not installed" and then times out
 
 ## Rockbox database
 
-Insert a microSD card and the Y2 scans it automatically, even on first use. A full scan also runs when the player starts with a card installed and when it returns from USB disk mode. The scan picks up new tracks, tag edits and deletions, with or without a rekordbox export.
+Insert a microSD card and the Y2 scans it automatically, even on first use. A full scan also runs when the player starts with a card installed and when it returns from USB disk mode. The scan picks up new tracks, tag edits and deletions, with or without a rekordbox export. Rockbox skips files and folders it lacks permission to read or whose paths are too long.
 
 The screen shows tracks found and then database indexing steps. Large libraries can take a while. Press Back to hide progress while scanning continues. Open Music Database to see progress again. When indexing finishes, the screen closes and the library is ready.
 
