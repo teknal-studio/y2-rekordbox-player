@@ -55,6 +55,8 @@ int main(void) {
         header = (gui / 'list.h').read_text()
         layout = generic[generic.index('static void list_init_viewports('):
                          generic.index('void list_init_item_height(')]
+        init = generic[generic.index('void gui_synclist_init('):
+                       generic.index('int gui_list_get_item_offset(')]
         info = header[header.index('struct list_putlineinfo_t {'):
                       header.index('typedef void list_draw_item(')]
         version = bitmap[bitmap.index('static struct viewport version_vp;'):
@@ -62,7 +64,7 @@ int main(void) {
         title = bitmap[bitmap.index('static void _default_listdraw_fn('):
                        bitmap.index('void list_draw(')]
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, 'version_draw.inc').write_text('\n'.join((info, layout, version, title)))
+            Path(tmp, 'version_draw.inc').write_text('\n'.join((info, layout, init, version, title)))
             exe = Path(tmp, 'version_draw')
             subprocess.run(['cc', '-std=c99', '-Wall', '-Werror', '-I', tmp,
                             '-Irockbox/apps', 'tests/c/y2_version_draw_test.c',

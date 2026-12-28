@@ -3,6 +3,7 @@ manifest, and nothing else. Synthetic inputs, never firmware."""
 import hashlib
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ from unittest import mock
 import helpers  # noqa: F401  (import path)
 import make_kit
 import package_rom
+from test_y2_menu_title import compile_loader
 
 SCATTER = """############
 - partition_index: SYS0
@@ -26,8 +28,9 @@ SCATTER = """############
   is_download: true
 """
 STOCK_ZIP_SHA = "7c01" + "0" * 60
-INFO = {"bootanimation": {"file": "system.img", "size": 658280,
-                          "ranges": [[4096, 658280]]}}
+INFO = {"bootanimation": {"file": "system.img", "size": 256,
+                          "ranges": [[4096, 256]]}}
+TITLE = {"file": "system.img", "size": 80, "ranges": [[6144, 3], [1024, 77]]}
 
 
 def sha256(data):
@@ -70,8 +73,8 @@ class MakeKitTest(unittest.TestCase):
     def out(self, name):
         return os.path.join(self.out_dir, name)
 
-    def build(self):
-        return make_kit.build(self.stock_dir, self.rom_dir, INFO, "1.0.0", "v1.0.0",
+    def build(self, info=INFO):
+        return make_kit.build(self.stock_dir, self.rom_dir, info, "1.0.0", "v1.0.0",
                               self.out_dir, STOCK_ZIP_SHA, 1234)
 
     def decode(self, stock, patch):
@@ -122,6 +125,88 @@ class MakeKitTest(unittest.TestCase):
         self.assertEqual([f["name"] for f in m["files"]],
                          [package_rom.SCATTER, "preloader.bin", "system.img"])
         self.assertEqual(m["bootanimation"], INFO["bootanimation"])
+        self.assertNotIn("menu_title", m)  # older ROM
+
+    def add_blank_title(self):
+        # Physical offsets can run backwards. Preserve logical file order.
+        with open(self.rom("system.img"), "r+b") as img:
+            img.seek(6144)
+            img.write(b" " * 3)
+            img.seek(1024)
+            img.write(b" " * 76 + b"\n")
+
+    def test_title_handoff_and_blank_reinstall(self):
+        self.add_blank_title()
+        manifest = self.build(dict(INFO, menu_title=TITLE))
+        self.assertEqual(manifest["schema"], 1)
+        self.assertEqual(manifest["bootanimation"], INFO["bootanimation"])
+        slot = manifest["menu_title"]
+        self.assertEqual(slot, TITLE)
+        cached = Path(self.rom(slot["file"]))
+        original = cached.read_bytes()
+
+        def write_slot(image, entry, data):
+            self.assertEqual(len(data), entry["size"])
+            for offset, length in entry["ranges"]:
+                image[offset:offset + length] = data[:length]
+                data = data[length:]
+            self.assertFalse(data)
+
+        def extract(name, image):
+            path = Path(self.tmp.name, name)
+            path.write_bytes(image[6144:6147] + image[1024:1101])
+            return path
+
+        loader = compile_loader(self.tmp.name)
+        # The first é straddles the two extents. The last ends at byte 79.
+        longest = ("DJé" + "x" * 73 + "é").encode()
+        for logo in (None, b"L" * 256):
+            for title in (b"DJ Sol", longest):
+                with self.subTest(custom_logo=logo is not None, title=title):
+                    flash = bytearray(cached.read_bytes())
+                    reset = bytearray(cached.read_bytes())  # fresh install, no title write
+                    expected = bytearray(original)
+                    if logo is not None:
+                        write_slot(flash, manifest["bootanimation"], logo)
+                        write_slot(reset, manifest["bootanimation"], logo)
+                        expected[4096:4352] = logo
+                    self.assertEqual(reset, expected)
+                    record = title.ljust(79) + b"\n"
+                    write_slot(flash, slot, record)
+                    expected[6144:6147] = record[:3]
+                    expected[1024:1101] = record[3:]
+                    self.assertEqual(flash, expected)  # includes logo and all neighbours
+                    self.assertEqual(cached.read_bytes(), original)
+                    result = subprocess.check_output([loader, extract("custom", flash),
+                                                      extract("reset", reset)])
+                    self.assertEqual(result, title + b"\nY2-DJ\n")
+
+    def test_refuses_nonblank_title(self):
+        with self.assertRaisesRegex(SystemExit, "menu_title"):
+            self.build(dict(INFO, menu_title=TITLE))
+
+    def test_refuses_bad_title_ranges(self):
+        self.add_blank_title()
+        for change in ({"file": "logo.bin"}, {"size": 79}, {"ranges": []},
+                       {"ranges": [[-1, 80]]}, {"ranges": [[10**9, 80]]},
+                       {"ranges": [[6144, 2], [1024, 77]]},
+                       {"ranges": [[6144, 3], [1024, 77], [512, 0]]},
+                       {"ranges": [[1024, 3], [1024, 77]]},
+                       {"ranges": [[6144.0, 3], [1024, 77]]}):
+            with self.subTest(change=change), self.assertRaisesRegex(SystemExit, "menu_title"):
+                self.build(dict(INFO, menu_title=dict(TITLE, **change)))
+
+    def test_title_must_not_share_bytes_with_logo(self):
+        self.add_blank_title()
+        logo = dict(INFO["bootanimation"], ranges=[[5890, 256]])
+        with self.assertRaisesRegex(SystemExit, "overlap"):
+            self.build({"bootanimation": logo, "menu_title": TITLE})
+
+    def test_title_requires_known_animation_ranges(self):
+        self.add_blank_title()
+        for logo in (None, {"file": "system.img", "size": 256}):
+            with self.subTest(logo=logo), self.assertRaisesRegex(SystemExit, "bootanimation"):
+                self.build({"bootanimation": logo, "menu_title": TITLE})
 
     def test_manifest_on_disk_is_what_build_returns(self):
         m = self.build()

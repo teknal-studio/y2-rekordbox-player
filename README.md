@@ -151,6 +151,22 @@ A release of this repo carries a **kit**, not a ROM: a patch for each file the b
 
 `rom/make_kit.py` makes the kit from a built ROM. The `release kit` workflow builds and publishes it when a `v*` tag is pushed; it needs the release signing key as repository secrets and the default boot logo at `themes/boot-logo.png`.
 
+### Main menu title
+
+The Y2 main menu defaults to **Y2-DJ**. With a compatible version of y2-installer, you can set a title when installing, independently of the boot logo. Reinstall with the title blank to restore **Y2-DJ**. Rockbox reads the title once at startup. A missing, unreadable, blank or malformed record gives the default. Long names scroll beside the firmware version.
+
+The schema-1 kit advertises support with an optional `menu_title` entry in `manifest.json`. Here is an example with an illustrative offset. Always use the ranges from the selected kit.
+
+```json
+{"menu_title": {"file": "system.img", "size": 80, "ranges": [[8192, 80]]}}
+```
+
+The ranges are byte offset and length pairs in file order for `/etc/y2-menu-title.txt` inside the image (`/system/etc/y2-menu-title.txt` on the Y2). The installer contract is as follows.
+
+1. Trim whitespace. Treat an empty result as blank. For a name, reject a BOM, control characters and line breaks. Ask the user to shorten a name over **79 UTF-8 bytes**. Never split a character. Pad on the right with ASCII spaces to 79 bytes and append one LF. For example, `DJ Sol` takes six bytes, 73 spaces and LF.
+2. In y2-installer’s `src-tauri/src/manifest.rs`, validate that the ranges cover exactly 80 bytes in `system.img`, are in bounds and overlap neither one another nor the boot animation. Older installers can ignore the entry. If an older kit omits it, allow a normal install and explain that a custom title needs a compatible kit.
+3. In `src-tauri/src/install.rs`, work on a fresh temporary flash copy of the verified ROM. The kit contains 79 spaces and LF. Leave that record alone for a blank title. For a custom name, use `write_ranges` from `src-tauri/src/splash.rs` before flashing, even when keeping the default logo. Never modify the cached ROM.
+
 ## Install
 
 Flashing replaces the Y2's firmware and erases its internal storage. Back up first if you care about anything on it.

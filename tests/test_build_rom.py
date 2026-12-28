@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import helpers  # noqa: F401  (import path)
 import build_rom
@@ -230,6 +231,32 @@ class Extents(unittest.TestCase):
             f.write(b"\0" * (1024 + 24) + (2).to_bytes(4, "little") + b"\0" * 100)
             f.flush()
             self.assertEqual(build_rom.block_size(f.name), 4096)
+
+
+class MenuTitleSlot(unittest.TestCase):
+    def info(self, data, inode_size=80):
+        # A single 4096-byte extent starting at block 2.
+        stat = f"User: 0   Group: 0   Size: {inode_size}\n"
+        extent = " 0/ 0   1/  1     0 -     0  2 -  2   1\n"
+        with tempfile.NamedTemporaryFile() as img:
+            img.seek(1024 + 24)
+            img.write((2).to_bytes(4, "little"))
+            img.seek(8192)
+            img.write(data.ljust(4096, b"x"))
+            img.flush()
+            with mock.patch.object(build_rom, "run", side_effect=[stat, extent]):
+                return build_rom.slot_info(img.name, "/etc/y2-menu-title.txt",
+                                           build_rom.BLANK_MENU_TITLE)
+
+    def test_only_the_blank_record_is_writable(self):
+        self.assertEqual(self.info(b" " * 79 + b"\n"),
+                         {"file": "system.img", "size": 80, "ranges": [[8192, 80]]})
+
+    def test_refuses_mislocated_or_wrong_size_file(self):
+        with self.assertRaises(SystemExit):
+            self.info(b"X" * 79 + b"\n")
+        with self.assertRaises(SystemExit):
+            self.info(b" " * 79 + b"\n", inode_size=81)
 
 
 class InfoFile(unittest.TestCase):

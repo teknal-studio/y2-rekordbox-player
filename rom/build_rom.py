@@ -18,7 +18,8 @@ What it changes in the stock system image:
    in /system/lib, and its codecs and libmisc.so in /system/lib/rockbox (the
    fork looks there when it has no app library folder; see apps/codecs.c).
 3. Removes the stock launcher, so Rockbox is the only home screen.
-4. Copies the overlay (rom/overlay/system) over /system: key layouts so far.
+4. Copies the overlay (rom/overlay/system) over /system and reserves a blank
+   main menu title that the installer can replace in its copy of the image.
    Patches vold so a USB host sees the microSD as its first drive (LUN 0)
    and internal storage second (rom/patch_vold.py), for players that read
    only the first drive.
@@ -58,6 +59,8 @@ BOOTANIMATION = "/media/bootanimation.zip"
 # The desktop app swaps in a user's boot animation by writing over this file
 # in place, so every build's file is the same size: the stock one's.
 BOOTANIMATION_SIZE = 658280
+MENU_TITLE = "/etc/y2-menu-title.txt"
+BLANK_MENU_TITLE = b" " * 79 + b"\n"
 # stock 3.2.1's init.rc runs /system/xbin/vold; /system/bin/vold is the same
 # binary (the SPYCE base ran that one). Both get the patch, each keeping its
 # stock mode, group and label.
@@ -306,17 +309,18 @@ def block_size(img):
         return 1024 << int.from_bytes(f.read(4), "little")
 
 
-def bootanimation_info(img, local):
-    """Where the boot animation sits in the built image, for the desktop app,
-    checked against the file that went in."""
-    out = subprocess.run(["debugfs", "-R", f"dump_extents {BOOTANIMATION}", img],
-                         text=True, capture_output=True, check=True).stdout
-    ranges = clip_ranges(parse_extents(out, block_size(img)), BOOTANIMATION_SIZE)
-    with open(local, "rb") as f:
-        if read_ranges(img, ranges) != f.read():
-            sys.exit(f"{BOOTANIMATION} isn't where debugfs says it is")
-    return {"bootanimation": {"file": "system.img", "size": BOOTANIMATION_SIZE,
-                              "ranges": [list(r) for r in ranges]}}
+def slot_info(img, path, expected):
+    """Locate an installer-writable file and check its size and bytes in the image."""
+    stat = run("debugfs", "-R", f"stat {path}", img)
+    size = re.search(r"\bSize:\s+(\d+)", stat)
+    if not size or int(size.group(1)) != len(expected):
+        sys.exit(f"{path} in system.img must be exactly {len(expected)} bytes")
+    out = run("debugfs", "-R", f"dump_extents {path}", img)
+    ranges = clip_ranges(parse_extents(out, block_size(img)), len(expected))
+    if read_ranges(img, ranges) != expected:
+        sys.exit(f"{path} isn't where debugfs says it is")
+    return {"file": "system.img", "size": len(expected),
+            "ranges": [list(r) for r in ranges]}
 
 
 def write_info(out, info):
@@ -375,6 +379,10 @@ def main():
         shutil.copyfile(os.path.join(a.base, n), os.path.join(rom, n))
     img = os.path.join(rom, "system.img")
     edit = ImageEdit(work)
+    title = os.path.join(work, "y2-menu-title.txt")
+    with open(title, "wb") as f:
+        f.write(BLANK_MENU_TITLE)
+    edit.put(MENU_TITLE, title, replace=exists(img, MENU_TITLE))
     if a.splash:
         check_splash(a.splash)
         shutil.copyfile(os.path.join(a.splash, "logo.bin"), os.path.join(rom, "logo.bin"))
@@ -488,11 +496,12 @@ def main():
             f.write(data)
         print("test build: root ADB on")
     write_info(a.out, None)  # an old one would describe another build
+    title_info = slot_info(img, MENU_TITLE, BLANK_MENU_TITLE)
     package_rom.main(rom, a.out)
     if a.splash:
-        # for rom/make_kit.py: where the desktop app writes a user's animation
-        write_info(a.out, bootanimation_info(
-            img, os.path.join(a.splash, "bootanimation.zip")))
+        with open(os.path.join(a.splash, "bootanimation.zip"), "rb") as f:
+            animation = slot_info(img, BOOTANIMATION, f.read())
+        write_info(a.out, {"bootanimation": animation, "menu_title": title_info})
 
 
 if __name__ == "__main__":
