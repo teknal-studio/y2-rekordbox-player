@@ -38,6 +38,9 @@ class DatabaseWorker(unittest.TestCase):
     def test_card_identity(self):
         self.run_case('identity')
 
+    def test_first_insert_while_running_starts_scan_and_progress(self):
+        self.run_case('insert')
+
     def test_first_use(self):
         self.run_case('init')
 
@@ -85,7 +88,7 @@ class DatabaseWorker(unittest.TestCase):
     def test_superseded_mount(self):
         self.run_case('superseded')
 
-    def test_prompt_identity(self):
+    def test_identity_changes_during_initial_scan(self):
         self.run_case('changed')
 
     def test_bad_marker_preserves_last_index(self):
@@ -106,6 +109,9 @@ class Tagcache(unittest.TestCase):
 
     def test_nested_ignore_rules(self):
         self.build_and_run("ignore")
+
+    def test_unidentified_cards_auto_scan_without_sharing_history(self):
+        self.build_and_run("anonymous")
 
     def test_history_by_card_and_path(self):
         self.build_and_run("history")

@@ -134,17 +134,13 @@ static void put(const char *name, const char *data)
     assert(f && fputs(data,f)>=0 && !fclose(f));
 }
 
-static void mount_card(const char *cid, bool first)
+static void mount_card(const char *cid)
 {
     last_step = tracks_seen = 0;
     char dir[512];
     put(CID,cid);
     y2_card_mount(++generation,true,getcwd(dir,sizeof(dir)));
     y2_card_work(y2_build_database);
-    if (first) {
-        assert(y2_card_prompt() && y2_card_request(generation,false));
-        y2_card_work(y2_build_database);
-    }
 }
 
 static void track(const char *name, const char *artist, int rating, int set)
@@ -203,7 +199,7 @@ static long tagcache_get_numeric(struct tagcache_search *search, int tag)
 static void swap_during_rating(int *rating)
 {
     *rating = 9;
-    mount_card(B,true);
+    mount_card(B);
     playing = (struct mp3entry){.path="card/song.mp3",.y2_mount=2,
                                .tagcache_idx=1,.y2_database=y2_card_ready()};
 }
@@ -233,7 +229,7 @@ static void playback(void)
     tagtree_buffer_event(0,&event); /* metadata buffered on A before a swap */
     assert(!saved.tagcache_idx && lookups==1);
     track("card/song.mp3","First",0,0);
-    mount_card(A,false);
+    mount_card(A);
     struct index_entry idx;
     assert(get_index(-1,0,&idx,false));
     assert(idx.tag_seek[tag_rating]==4 && idx.tag_seek[tag_playcount]==9);
@@ -245,17 +241,17 @@ int main(int argc, char **argv)
 {
     assert(argc==2);
     put("card/song.mp3","First");
-    mount_card(A,true);
+    mount_card(A);
     assert(y2_card_ready() && current_tcmh.tch.entry_count==1);
     track("card/song.mp3","First",0,4);
     assert(tracks_seen==1 && last_step==tagcache_get_max_commit_step());
     if (!strcmp(argv[1],"cancel")) {
         for (int i=0; i<2; ++i) {
             cancel_step = i ? 3 : 0;
-            mount_card(A,false);
+            mount_card(A);
             assert(cancel_step == -1 && y2_card_state(NULL) == Y2_ABSENT);
             assert(!y2_card_busy());
-            mount_card(A,false);
+            mount_card(A);
             assert(y2_card_ready());
             track("card/song.mp3","First",4,0);
         }
@@ -267,56 +263,72 @@ int main(int argc, char **argv)
         put("card/excluded/keep/database.unignore","");
         put("card/excluded/keep/track.mp3","Keep");
         put("card/unsupported.txt","Other");
-        mount_card(A,false);
+        mount_card(A);
         assert(y2_card_ready() && tracks_seen==2 && current_tcmh.tch.entry_count==2);
         track("card/excluded/keep/track.mp3","Keep",0,0);
     } else if (!strcmp(argv[1],"playback")) {
         playback();
+    } else if (!strcmp(argv[1],"anonymous")) {
+        assert(!unlink("mountinfo"));
+        mount_card("bad");
+        assert(y2_card_ready() && tracks_seen==1);
+        track("card/song.mp3","First",0,8);
+        put("card/song.mp3","Changed");
+        put("card/second.mp3","Second");
+        mount_card("bad");
+        assert(y2_card_ready() && tracks_seen==2);
+        track("card/song.mp3","Changed",0,0);
+        track("card/second.mp3","Second",0,0);
+        put("mountinfo","19 1 179:9 / /mnt/media_rw/sdcard1 rw\n");
+        mount_card(A);
+        track("card/song.mp3","Changed",4,0);
     } else if (!strcmp(argv[1],"history")) {
-        mount_card(B,true);
+        mount_card(B);
         track("card/song.mp3","First",0,8);
         put("card/another.mp3","Other");
-        mount_card(A,false);
+        mount_card(A);
         track("card/song.mp3","First",4,0);
         track("card/another.mp3","Other",0,0);
-        mount_card(B,false);
+        mount_card(B);
         track("card/song.mp3","First",8,0);
     } else if (!strcmp(argv[1],"io")) {
         fail_stat = true;
-        mount_card(A,false);
+        mount_card(A);
         assert(y2_card_state(NULL) == Y2_FAILED);
         fail_stat = false;
-        mount_card(A,false);
+        mount_card(A);
         track("card/song.mp3","First",4,0);
         assert(!rename("card","missing"));
-        mount_card(A,false);
+        mount_card(A);
         assert(y2_card_state(NULL) == Y2_FAILED);
     } else if (!strcmp(argv[1],"browser")) {
         unsigned original = y2_card_ready();
         assert(y2_card_enter(original));
-        mount_card(B,false);
+        mount_card(B);
         assert(!y2_card_ready() && !y2_card_enter(original));
         y2_card_leave();
         y2_card_work(y2_build_database);
-        assert(y2_card_prompt());
-        mount_card(A,false);
+        assert(y2_card_ready());
+        track("card/song.mp3","First",0,0);
+        mount_card(A);
         assert(y2_card_ready() && !y2_card_enter(original));
+        track("card/song.mp3","First",4,0);
     } else {
         put("card/song.mp3","Changed");
         put("card/new.mp3","Added");
         assert(!symlink("../mountinfo", "card/link.mp3"));
-        mount_card(A,false);
+        mount_card(A);
         assert(y2_card_ready() && current_tcmh.tch.entry_count==2);
         track("card/song.mp3","Changed",4,0);
         track("card/new.mp3","Added",0,0);
         short_write = true;
-        mount_card(A,false);
-        assert(!y2_card_ready() && !y2_card_prompt());
+        mount_card(A);
+        assert(y2_card_state(NULL) == Y2_FAILED);
         short_write = false;
-        mount_card(A,false);
+        mount_card(A);
         track("card/song.mp3","Changed",4,0);
         unlink("card/song.mp3"); unlink("card/new.mp3");
-        mount_card(A,false);
+        mount_card(A);
         assert(y2_card_ready() && current_tcmh.tch.entry_count==0);
     }
 }

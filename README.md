@@ -163,13 +163,13 @@ If the updater hangs right after "fuse library not installed" and then times out
 
 ## Rockbox database
 
-Open Database and accept the first scan, or choose Settings → General Settings → Database → Initialize Now. Do this once per microSD card, including cards initialized on older firmware. If you decline or the first scan is interrupted, you can start it again later.
+Insert a microSD card and the Y2 scans it automatically, even on first use. A full scan also runs when the player starts with a card installed and when it returns from USB disk mode. The scan picks up new tracks, tag edits and deletions, with or without a rekordbox export.
 
-Once the Y2 has successfully indexed a card and can read its hardware ID, it rescans the whole card on boot, reinsertion and return from USB disk mode. This picks up added, retagged and deleted tracks even without a rekordbox export. If the player cannot identify a card, initialize it manually each time you insert it.
+The screen shows tracks found and then database indexing steps. Large libraries can take a while. Press Back to hide progress while scanning continues. Open Music Database to see progress again. When indexing finishes, the screen closes and the library is ready.
 
-Update Now also scans the entire card, which can take a while on large libraries. Ratings, play counts and resume positions carry over for tracks at the same path on the same recognized card. Moving or renaming a track gives it a fresh history.
+If the Y2 can read the card’s hardware ID, it remembers the card after a successful scan. Ratings, play counts and resume positions carry over for tracks at the same path on that card. Moving or renaming a track gives it a fresh history. Cards without a readable ID get a fresh library each time.
 
-The screen shows tracks found and then database indexing steps. Press Back to hide it while the scan continues. Open Database to see progress again. The library becomes available when indexing finishes. If you see “Database not updated”, check the card and free space on the player, then reinsert the card or use Initialize Now.
+If you see “Database not updated”, check the card and free space on the player. Reinsert the card or choose Settings → General Settings → Database → Initialize Now to retry. Update Now also runs a full scan of a ready library.
 
 ## Playlists
 

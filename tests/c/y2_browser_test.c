@@ -59,7 +59,6 @@ static struct tree_context *tree_get_context(void) { return &tc; }
 #define push_current_activity(...) ((void)0)
 #define pop_current_activity(...) ((void)0)
 #define pop_current_activity_without_refresh(...) ((void)0)
-#define y2_card_confirm() assert(0)
 #define splash(...) ((void)0)
 #define splashf(...) ((void)0)
 #define keyclick_set_callback(...) ((void)0)
@@ -125,12 +124,19 @@ static const char *next;
 static const char card_a[] = "0123456789abcdef0123456789abcdef";
 static const char card_b[] = "abcdef0123456789abcdef0123456789";
 
+static int browser(void *param);
 static bool build(const char *dest, const char *old, bool update)
 {
     (void)dest;
     (void)old;
     (void)update;
-    assert(y2_card_state(NULL) == Y2_SCANNING);
+    struct y2_status s;
+    assert(y2_card_state(&s) == Y2_SCANNING && !s.reopen);
+    if (!scans) {
+        /* Opening Database during the automatic scan only reopens progress. */
+        assert(browser((void *)(intptr_t)GO_TO_DBBROWSER) == GO_TO_PREVIOUS);
+        assert(y2_card_state(&s) == Y2_SCANNING && s.reopen == 1);
+    }
     ++scans;
     return true;
 }
@@ -198,10 +204,7 @@ static void inside_screen(void)
 
     y2_card_mount(4, false, "");
     mount_card(5, next);
-    if (next == card_a || next == card_b)
-        assert(scans == before + 1 && y2_card_ready());
-    else
-        assert(scans == before && y2_card_prompt());
+    assert(scans == before + 1 && y2_card_ready());
     assert(actions == 1 && database_browser_stale());
     assert(tagtree_get_custom_action(&tc) == ONPLAY_NO_CUSTOMACTION);
     assert(tagtree_get_filename(&tc, path, sizeof(path)) < 0);
@@ -214,11 +217,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     mount_card(1, card_b);
-    assert(y2_card_request(1, false));
-    y2_card_work(build);
     mount_card(2, card_a);
-    assert(y2_card_request(2, false));
-    y2_card_work(build);
     assert(scans == 2);
     action = ACTION_STD_CONTEXT;
     int expected = GO_TO_PREVIOUS;
