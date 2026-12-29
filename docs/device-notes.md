@@ -22,12 +22,13 @@ on empty userdata. Bluetooth still defaults to off. The stock airplane
 mode radio list (`cell,wifi,nfc,wimax`) omits Bluetooth, so this change
 alone doesn't establish the cause of a Bluetooth failure.
 
-Checked both packaged ROMs with `aapt dump --values resources`. In the
-production and debug providers, airplane mode and Bluetooth both default
-to off. The four airplane-mode value bytes were the only changes to the
-provider payload apart from signing. Both radio lists and the optimized
-code matched stock. Both images kept stock userdata, and the production
-boot image matched stock with ADB absent.
+For the isolated check, both ROMs used the same Rockbox build from
+`eb5f127`, the revision before the Bluetooth volume changes. The packaged
+player matched that build in both images. `aapt dump --values resources`
+showed airplane mode and Bluetooth defaulting to off in production and
+debug. Apart from signing, only the four airplane-mode value bytes changed
+in SettingsProvider. Both radio lists, the optimized code and userdata
+matched stock. The production boot image matched stock with ADB absent.
 
 The production-only Y2 had Bluetooth failures. Music worked on the debug
 Y2 with the latest firmware. Neither unit was connected during the ROM
@@ -49,45 +50,26 @@ A full flash erases this evidence along with the saved pairings.
 | Manually enabled airplane mode survives a Rockbox restart and reboot | Unverified | Unverified |
 | Radio activity and idle battery use compared with the same unit before flashing | Unverified | Unverified |
 
-After checking persistence, turn airplane mode off again and enable
-Bluetooth normally. For each receiver, record the setting, first connection
-and reconnect separately. Check that the Sony plays only through the
-headphones and that its controls work. For the parked Prius, confirm
-that “Connect for music” on the head unit routes playback to the car.
-Keep any untested or failing case open even if the setting checks pass.
+### Receiver checks with airplane mode off
 
-### Mixer and receiver checks
+Use the same Rockbox revision for both sides of the comparison. Record
+the live setting on the affected Y2 for each attempt. After checking
+persistence, turn airplane mode off again and enable Bluetooth normally.
+Keep any untested or failing receiver case open even if the setting checks pass.
 
-The Y2 volume replay reproduced a silent transition when Android muted the
-old output and reported the new A2DP output already unmuted. If it reported
-the new route while still muted, the opposite could happen on unmute. With
-the player at 8/20 and Bluetooth at 16/20, the two orders gave 0/20 and
-16/20. Both now give 8/20 in the replay, without a system volume write.
-This tests the mixer logic. The receiver checks below still need hardware.
-
-In a comparison build, the Bluetooth, MtkBt and Settings app contents
-matched stock apart from re-signing. All three verified against the new
-platform certificate. The BlueAngel Bluetooth and A2DP drivers and the
-audio policy were byte-identical to stock. This leaves the incoming
-music request and the paired device's media preference to check on the Y2.
-
-| Receiver | Observation before this change | First connection with fix | Saved pairing reconnect |
-|---|---|---|---|
-| Sony WH-1000XM4 | The v1.1.3 Y2 returned no scan results with the headphones in pairing mode and the second player off. The second Y2 played through them on a test ROM. | Unverified | Unverified |
-| Sony XBN-1000 | The v1.1.3 Y2 discovered and paired with these headphones earlier. In the silent playback report, controls worked and the timer advanced. A2DP playing state was unknown. | Unverified | Unverified |
-| 2014 Prius | “Connect for music” fails on the head unit. The last successful profile step is unknown. | Unverified | Unverified |
-
-The comparison changes both the player and the firmware. Before changing
-any pairings, check the saved list separately from new scan results and
-try a second discoverable accessory in the same scan. The volume replay
-cannot explain a missing scan result.
+| Receiver | Reported symptom | Airplane mode during report | First connection and playback with mode off | Saved-pairing reconnect and playback with mode off |
+|---|---|---|---|---|
+| Sony XBN-1000 | Controls worked and the timer advanced, but the headphones were silent. | Unknown | Unverified | Unverified |
+| 2014 Prius | “Connect for music” failed on the head unit. | Unknown | Unverified | Unverified |
 
 Start on battery with a track known to play over the speaker and wired
 headphones. Disconnect other hosts and use one receiver at a time. Record
 the firmware version, which end initiated the connection and where sound
-was heard. Check Play before adjusting volume, then pause, resume and
-skip. Repeat after disconnecting without removing the pairing. For the
-parked Prius, start from the head unit on both attempts. A Y2-initiated
+was heard. Check Play before adjusting volume. On the Sony, confirm audio
+only through the headphones and test pause, resume and skip with the
+headphone controls. For the parked Prius, select “Connect for music” on
+the head unit and confirm playback through the car. Repeat both tests
+after disconnecting without removing the pairing. A Y2-initiated car
 connection is a separate diagnostic check.
 
 USB sharing stops Rockbox. On a development unit, reconnect USB after

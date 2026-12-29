@@ -34,67 +34,6 @@ class VolumeMath(unittest.TestCase):
 
 @java_host.skip_unless_available
 class VolumeState(unittest.TestCase):
-    def test_bluetooth_handoff_preserves_level_across_temporary_mute(self):
-        for events in [('mute', 'a2dp:16:0'),
-                       ('mute', 'a2dp:0:1', 'echo', 'a2dp:16:0'),
-                       ('a2dp:0:1', 'a2dp:16:0')]:
-            with self.subTest(events=events):
-                trace = replay('20:8', *events, 'echo', 'drain', 'gain')
-                self.assertEqual(trace[-2:], ['bar 8 audio 8', 'gain 0.5 0.5'])
-                self.assertFalse(any(line.startswith('write ') for line in trace))
-
-    def test_bluetooth_handoff_obeys_mute_zero_and_both_ceilings(self):
-        for start, events, expected in [
-                ('20:8', ('a2dp:16:1', 'echo'), 'gain 0.0 0.0'),
-                ('20:0', ('a2dp:0:1', 'a2dp:16:0'), 'gain 0.0 0.0'),
-                ('20:8', ('mute', 'a2dp:0:0'), 'gain 0.0 0.0'),
-                ('20:8', ('mute', 'a2dp:4:0'), 'gain 1.0 1.0'),
-                ('20:8', ('limit:6', 'balance', 'mute', 'a2dp:16:0'),
-                 'gain 0.09375 0.375')]:
-            with self.subTest(start=start, events=events):
-                self.assertEqual(replay(start, *events, 'gain')[-1], expected)
-
-    def test_bluetooth_reconnect_preserves_key_changes_and_balance(self):
-        trace = replay('20:8', 'balance', 'mute', 'a2dp:16:0', '+', 'echo',
-                       'speaker:12', 'mute', 'a2dp:18:0', 'echo', 'drain', 'gain')
-        self.assertEqual([s for s in trace if s.startswith('write ')], ['write 9'])
-        self.assertEqual(trace[-2:], ['bar 9 audio 9', 'gain 0.125 0.5'])
-
-    def test_bluetooth_reconnect_before_unmute_keeps_last_audible_level(self):
-        for events in [('a2dp:16:0', 'mute'), ('a2dp:0:1',)]:
-            with self.subTest(events=events):
-                trace = replay('20:8', *events, 'speaker:12', 'gain',
-                               'a2dp:16:0', 'drain', 'gain')
-                self.assertIn('gain 0.0 0.0', trace)
-                self.assertEqual(trace[-2:], ['bar 8 audio 8', 'gain 0.5 0.5'])
-
-    def test_bluetooth_disconnect_and_unmute_together_do_not_silence_reconnect(self):
-        trace = replay('20:8', 'a2dp:16:0', 'mute', 'speaker:12:0',
-                       'a2dp:16:0', 'drain', 'gain')
-        self.assertEqual(trace[-2:], ['bar 8 audio 8', 'gain 0.5 0.5'])
-
-    def test_late_bluetooth_index_respects_zero_and_limit(self):
-        for start, level, gain in [('20:0', 0, '0.0'), ('20:8', 6, '0.375')]:
-            with self.subTest(start=start):
-                trace = replay(start, 'limit:6', 'mute', 'bluetooth', 'unmute',
-                               'a2dp:16:0', 'a2dp:16:0', 'drain', 'gain')
-                self.assertEqual(trace[-2:], [f'bar {level} audio {level}', f'gain {gain} {gain}'])
-
-    def test_bluetooth_unmute_can_precede_the_live_music_index(self):
-        trace = replay('20:8', 'mute', 'a2dp:0:0', 'gain', 'a2dp:16:0', 'drain', 'gain')
-        self.assertIn('gain 0.0 0.0', trace)
-        self.assertEqual(trace[-2:], ['bar 8 audio 8', 'gain 0.5 0.5'])
-
-    def test_zero_bluetooth_index_cannot_restore_a_stale_level(self):
-        for events in [('speaker:12',), ('+', '-', 'a2dp:16:0')]:
-            with self.subTest(events=events):
-                trace = replay('20:8', 'mute', 'a2dp:0:0', *events, 'drain', 'gain')
-                self.assertEqual(trace[-2:], ['bar 0 audio 0', 'gain 0.0 0.0'])
-
-    def test_bluetooth_route_observation_does_not_block_external_volume(self):
-        trace = replay('20:8', 'a2dp:16:0', 'external:12', 'a2dp:12:0', 'drain', 'gain')
-        self.assertEqual(trace[-2:], ['bar 12 audio 12', 'gain 1.0 1.0'])
-
     def test_echo(self):
         self.assertEqual(replay('20:10', '+', '-', 'echo', 'external:11', 'echo'),
                          ['initial 10', 'write 11', 'level 11', 'write 10', 'level 10', 'level 11'])
