@@ -1,11 +1,20 @@
 """rom/build_rom.py: the parts that don't need debugfs or the Android tools."""
+import hashlib
+import io
 import json
 import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
+import zipfile
 
 import helpers  # noqa: F401  (import path)
 import build_rom
+import patch_airplane
 
 LS = """\
  /12/040755/0/0/./
@@ -14,6 +23,106 @@ LS = """\
  /1700/040755/0/0/sub/
  /1701/100644/0/0/notes.txt/12/
 """
+
+
+class SettingsProviderBuild(unittest.TestCase):
+    """Run main with a tiny in-memory system image and fake external tools."""
+    provider = "/priv-app/SettingsProvider.apk"
+    framework = "/framework/framework-res.apk"
+    original = bytes(0x1830) + bytes.fromhex("08000012 ffffffff") + bytes(3784)
+    patched = original[:0x1834] + bytes(4) + original[0x1838:]
+
+    @staticmethod
+    def apk(table, certificate):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("resources.arsc", table)
+            z.comment = certificate
+        return buf.getvalue()
+
+    def build(self, folder, fault=None):
+        root = Path(folder)
+        (root / build_rom.package_rom.SCATTER).write_text("")
+        player = root / "rockbox.apk"
+        with zipfile.ZipFile(player, "w") as z:
+            z.writestr("lib/armeabi/librockbox.so", b"lib")
+            z.writestr("lib/armeabi/libmisc.so", b"misc")
+        self.image = {self.framework: self.apk(b"other", b"stock")}
+        if fault != "missing":
+            self.image[self.provider] = self.apk(
+                b"unexpected" if fault == "stock table" else self.original,
+                b"unknown" if fault == "stock cert" else b"stock")
+
+        def list_apps(img, top):
+            paths = [p for p in self.image if p.startswith(top + "/")]
+            return paths * 2 if fault == "duplicate" and self.provider in paths else paths
+
+        def sign(src, dst, key, cert):
+            shutil.copyfile(src, dst)
+            with zipfile.ZipFile(dst, "a") as z:
+                z.comment = b"ours"
+
+        def certificate(path):
+            with zipfile.ZipFile(path) as z:
+                return z.comment
+
+        def run(tool, *args):
+            if tool == "debugfs":
+                _, path, dest = args[1].split(" ", 2)
+                if fault == "failed dump" and path == self.provider:
+                    return  # debugfs can exit successfully without a file
+                Path(dest).write_bytes(self.image[path])
+            elif tool.endswith("/apksigner"):
+                stage = "stock signature" if certificate(args[-1]) == b"stock" else "final signature"
+                if fault == stage:
+                    raise subprocess.CalledProcessError(1, [tool, *args], stderr="invalid")
+            elif os.path.basename(tool) == fault:
+                raise subprocess.CalledProcessError(1, [tool, *args], stderr="invalid")
+
+        def apply_image(cmd, **kwargs):
+            if cmd[0] == "debugfs":
+                for line in Path(cmd[3]).read_text().splitlines():
+                    if line.startswith("write "):
+                        src, dest = line[6:].rsplit(" ", 1)
+                        self.image[dest] = Path(src).read_bytes()
+                if fault == "stale":
+                    self.image[self.provider] = self.apk(self.original, b"ours")
+                if fault == "final cert":
+                    self.image[self.provider] = self.apk(self.patched, b"unknown")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        argv = ["build_rom", "--base", folder, "--rockbox", str(player),
+                "--work", folder, "--key", "key", "--cert", "cert",
+                "--overlay", folder, "--out", str(root / "rom.zip")]
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(subprocess, "run", apply_image), \
+                mock.patch.multiple(patch_airplane,
+                                    ORIG_SHA256=hashlib.sha256(self.original).hexdigest(),
+                                    PATCHED_SHA256=hashlib.sha256(self.patched).hexdigest()), \
+                mock.patch.multiple(build_rom, run=run, list_apks=list_apps, VOLDS={},
+                                    sign_apk=sign, cert_sha256=certificate,
+                                    pem_sha256=lambda path: b"ours",
+                                    exists=lambda img, path: path in self.image,
+                                    add_resources=lambda src, dst, *_: shutil.copyfile(src, dst)):
+            build_rom.main()
+
+    def test_patch_before_signing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.build(folder)
+            self.assertTrue((Path(folder) / "rom.zip").is_file())
+        for path, table in [(self.provider, self.patched), (self.framework, b"other")]:
+            with zipfile.ZipFile(io.BytesIO(self.image[path])) as z:
+                self.assertEqual(z.comment, b"ours")
+                self.assertEqual(z.read("resources.arsc"), table)
+
+    def test_bad_provider_blocks_packaging(self):
+        for fault in ("missing", "duplicate", "failed dump", "stock cert", "stock table",
+                      "stock signature", "stale", "final cert", "zipalign", "final signature"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
+                with mock.patch.object(build_rom.package_rom, "main") as package:
+                    with self.assertRaisesRegex(SystemExit, "SettingsProvider"):
+                        self.build(folder, fault)
+                    package.assert_not_called()
 
 
 class ParseLs(unittest.TestCase):

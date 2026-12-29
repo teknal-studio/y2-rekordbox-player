@@ -7,6 +7,12 @@ from test_y2_volume import replay
 
 @java_host.skip_unless_available
 class WiredRemoval(unittest.TestCase):
+    def test_bluetooth_handoff_does_not_release_wired_pause(self):
+        trace = replay('20:8', 'jack:1', 'jack:0', 'mute', 'a2dp:16:0',
+                       'echo', 'gain', 'play:1', 'gain')
+        self.assertEqual([s for s in trace if s.startswith(('pause ', 'gain '))],
+                         ['pause 1', 'gain 0.0 0.0', 'gain 0.5 0.5'])
+
     def test_first_signal_silences_before_pause_and_only_once(self):
         for first, second in [('noisy', 'jack:0'), ('jack:0', 'noisy'),
                               ('jack:0', 'jack:0'), ('noisy', 'noisy')]:

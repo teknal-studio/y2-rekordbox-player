@@ -9,7 +9,8 @@ zipalign, apksigner and openssl. ./build.sh calls it.
 
 What it changes in the stock system image:
 
-1. Re-signs every app signed with the firmware's platform key with ours.
+1. Sets the airplane mode default to off in SettingsProvider, then
+   re-signs every app signed with the firmware's platform key with ours.
    Rockbox runs as Android's system user, and Android only allows that for an
    app signed with the same key as the firmware. Innioasis's key is private,
    so the firmware's platform apps move to our key instead. Apps signed with
@@ -45,12 +46,14 @@ import zipfile
 
 import boot_image
 import package_rom
+import patch_airplane
 import patch_vold
 
 BUILD_TOOLS = "/opt/sdk/build-tools/28.0.3"
 LABEL = b"u:object_r:system_file:s0\0"   # every file in the stock image has it
 APP_DIRS = ("/app", "/priv-app", "/framework")
 STOCK_LAUNCHER = "/priv-app/MyLauncher.apk"
+SETTINGS_PROVIDER = "/priv-app/SettingsProvider.apk"
 ROCKBOX_APK = "/priv-app/org.rockbox.apk"
 ROCKBOX_LIB = "/lib/librockbox.so"
 ROCKBOX_LIBDIR = "/lib/rockbox"
@@ -161,6 +164,31 @@ def sign_apk(src, dst, key, cert):
             "--key", key, "--cert", cert, "--out", dst, aligned)
     if cert_sha256(dst) != pem_sha256(cert):
         sys.exit(f"re-signing {src} didn't take")
+
+
+def verify_provider_signature(apk):
+    # Reading a certificate from META-INF alone doesn't check the APK contents.
+    try:
+        run(f"{BUILD_TOOLS}/apksigner", "verify", "--min-sdk-version", "19", apk)
+    except subprocess.CalledProcessError as e:
+        raise ValueError(f"invalid APK signature: {e.stderr or e.stdout}") from e
+
+
+def verify_settings_provider(img, work, cert):
+    """Check the signed provider actually installed in the finished image."""
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        apk = os.path.join(tmp, "SettingsProvider.apk")
+        try:
+            run("debugfs", "-R", f"dump {SETTINGS_PROVIDER} {apk}", img)
+            patch_airplane.verify_apk(apk)
+            run(f"{BUILD_TOOLS}/zipalign", "-c", "4", apk)
+            verify_provider_signature(apk)
+            if cert_sha256(apk) != pem_sha256(cert):
+                raise ValueError("wrong platform certificate")
+        except subprocess.CalledProcessError as e:
+            sys.exit(f"{SETTINGS_PROVIDER}: {os.path.basename(e.cmd[0])} failed: {e.stderr}")
+        except (OSError, ValueError, zipfile.BadZipFile) as e:
+            sys.exit(f"{SETTINGS_PROVIDER}: {e}")
 
 
 class ImageEdit:
@@ -362,9 +390,9 @@ def main():
 
     work = a.work or tempfile.mkdtemp(prefix="y2rom-")
     rom = os.path.join(work, "rom")
-    apks = os.path.join(work, "apks")
     os.makedirs(rom, exist_ok=True)
-    os.makedirs(apks, exist_ok=True)
+    # A failed debugfs dump must never pick up a file from an earlier build.
+    apks = tempfile.mkdtemp(prefix="apks-", dir=work)
     rockbox = os.path.join(work, "org.rockbox.apk")
     sign_apk(a.rockbox, rockbox, a.key, a.cert)
 
@@ -388,16 +416,31 @@ def main():
     if not platform:
         sys.exit("can't read the firmware's platform certificate")
     resigned = []
-    for path in sorted(p for top in APP_DIRS for p in list_apks(img, top)):
+    paths = sorted(p for top in APP_DIRS for p in list_apks(img, top))
+    if paths.count(SETTINGS_PROVIDER) != 1:
+        sys.exit(f"expected exactly one {SETTINGS_PROVIDER} in stock system.img")
+    for path in paths:
         if path == STOCK_LAUNCHER:
             continue
         local = os.path.join(apks, path.strip("/").replace("/", "__"))
         run("debugfs", "-R", f"dump {path} {local}", img)
+        if not os.path.isfile(local):
+            sys.exit(f"cannot read {path} from stock system.img")
         if cert_sha256(local) != platform:
             continue
+        if path == SETTINGS_PROVIDER:
+            # Seed fresh settings once. Later boots keep the user's choice.
+            try:
+                verify_provider_signature(local)
+                patch_airplane.patch_apk(local, local + ".patched")
+            except (OSError, ValueError, zipfile.BadZipFile) as e:
+                sys.exit(f"{path}: {e}")
+            local += ".patched"
         sign_apk(local, local + ".signed", a.key, a.cert)
         edit.put(path, local + ".signed", replace=True)
         resigned.append(path)
+    if SETTINGS_PROVIDER not in resigned:
+        sys.exit(f"{SETTINGS_PROVIDER}: expected the stock platform certificate")
     print(f"re-signed {len(resigned)} platform apps")
 
     # 3. Rockbox
@@ -469,6 +512,7 @@ def main():
             sys.exit(f"{path} missing from the built image")
     if exists(img, STOCK_LAUNCHER):
         sys.exit(f"{STOCK_LAUNCHER} still in the built image")
+    verify_settings_provider(img, work, a.cert)
     for path in VOLDS:
         check = os.path.join(work, path.strip("/").replace("/", "__") + ".check")
         run("debugfs", "-R", f"dump {path} {check}", img)

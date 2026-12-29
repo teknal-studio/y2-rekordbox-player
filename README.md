@@ -120,6 +120,7 @@ The ROM is `build/out/rom_y2.zip`. `./build.sh rockbox` builds only the Rockbox 
 
 What the build changes in stock 3.2.1 (`rom/build_rom.py` has the details):
 
+- **Defaults airplane mode to off** when Android creates fresh settings after a full flash or data reset. Bluetooth still defaults to off. The patch adds no settings writes on reboot or Rockbox restart.
 - **Re-signs the built-in apps.** Rockbox runs as Android's system user, which only works for an app signed with the same key as the firmware. Innioasis's key is private, so the build re-signs the firmware's platform apps with your own key.
 - **Adds Rockbox** as a built-in app, with its codecs in `/system/lib/rockbox`.
 - **Removes Innioasis's player,** so Rockbox is the home screen.
@@ -140,7 +141,7 @@ That writes `build/out/rom_y2_adb.zip`, with root ADB on. It copies `adbd` from 
 ## Tests
 
 ```sh
-cd tests && python3 -m unittest test_build_rom test_boot_image test_package_rom
+cd tests && python3 -m unittest test_patch_airplane test_build_rom test_boot_image test_package_rom
 ```
 
 These tests use small synthetic inputs, never firmware or a device dump. The rest of `tests/` covers the playlist tools, the theme and the Y2 code in the fork: `python3 -m unittest discover -s tests -v` runs everything. That needs Pillow and a C compiler; the Java tests also need Docker and the build image, and skip themselves without it.
@@ -153,7 +154,7 @@ A release of this repo carries a **kit**, not a ROM: a patch for each file the b
 
 ## Install
 
-Flashing replaces the Y2's firmware and erases its internal storage. Back up first if you care about anything on it.
+Flashing replaces the Y2's firmware and erases its internal storage, including settings and Bluetooth pairings. Back up first if you care about anything on it.
 
 1. Turn the Y2 off and take the microSD card out.
 2. In the Innioasis Updater, choose your built `rom_y2.zip`, click Start Flash, then plug the Y2 in without holding any buttons. On a Mac, that's InnioasisUpdater.app from Innioasis.
