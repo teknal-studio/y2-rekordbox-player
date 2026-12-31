@@ -29,6 +29,7 @@ class CardService(unittest.TestCase):
                 src = Path(ROOT, java_host.SRC, name + '.java').read_text()
                 src = re.sub(r'import android\..*?;', '', src)
                 src = src.replace('android.view.KeyEvent.KEYCODE_MEDIA_STOP', '86')
+                src = src.replace('"/sys/class/mmc_host"', '"mmc"')
                 (work / (name + '.java')).write_text(src)
             command = '''
                 set -e
@@ -36,7 +37,9 @@ class CardService(unittest.TestCase):
                 javac -source 1.7 -target 1.7 -nowarn -encoding US-ASCII -d /tmp/classes \\
                     /work/*.java /repo/tests/java/Y2CardServiceReplay.java \\
                     /repo/%s/{Y2CardState,Y2PlaylistWriter,Y2Pdb,Y2PlaylistStore,Y2StartGate}.java
-                for mode in check check-removed check-bad running worker-first worker-last prep-first prep-last input usb-prep usb-input
+                for mode in pending-boot pending-usb pending-active pending-swap pending-idle pending-recorded \\
+                    pending-eject pending-unmount pending-poll check check-removed check-bad \\
+                    running worker-first worker-last prep-first prep-last input usb-prep usb-input
                 do
                     mkdir "/tmp/$mode"
                     (cd "/tmp/$mode" && java -ea -cp /tmp/classes org.rockbox.Y2CardServiceReplay "$mode")

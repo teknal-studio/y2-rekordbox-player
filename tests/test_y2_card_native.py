@@ -12,6 +12,7 @@ APPS = Path(ROOT, 'rockbox/apps')
 
 class NativeCard(unittest.TestCase):
     def test_loss_and_boot_guards(self):
+        main = (APPS / 'main.c').read_text()
         cache = (APPS / 'tagcache.c').read_text()
         root = (APPS / 'root_menu.c').read_text()
         catalog = (APPS / 'playlist_catalog.c').read_text()
@@ -35,6 +36,9 @@ class NativeCard(unittest.TestCase):
                 + function(catalog, 'static bool y2_catalog_unavailable(')
                 + function(settings, 'static bool settings_write_config(')
                 + function(settings, 'bool y2_save_card_status(')
+                + 'static void boot_queue(void) {\n'
+                + section(main, '    if (y2_reset_database())', '    y2_boot_event(Y2_BOOT_DATABASE,')
+                + '}\n'
                 + 'static int arrived_at_root(void) { int previous_browser = 0;\n'
                 + section(root, '                global_status.last_screen = GO_TO_ROOT; /* We',
                           '                /* When we are in the main menu')

@@ -28,6 +28,15 @@ class CardState(unittest.TestCase):
                                      'mount', 'prepare:A', 'restart', 'mount', 'prepare:B'),
                          ['true/false', 'false', 'false/false', 'true/true'])
 
+    def test_unmounted_before_checking_preserves_owner_until_identity_is_known(self):
+        self.assertEqual(self.replay('mount', 'prepare:A', 'clean', 'restart',
+                                     'pending', 'capture', 'checking', 'publish',
+                                     'mount', 'prepare:A', 'restart', 'pending',
+                                     'mount', 'prepare:B'),
+                         ['true/false', 'false', 'false', 'false', 'false/false',
+                          'false', 'true/true'])
+        self.assertEqual((self.root / 'database.owner').read_text(), 'A')
+
     def test_removal_overrides_same_id_and_previous_screen_once(self):
         self.assertEqual(self.replay('mount', 'prepare:A', 'clean', 'removed', 'restart',
                                      'mount', 'prepare:A', 'clean', 'root', 'restart',

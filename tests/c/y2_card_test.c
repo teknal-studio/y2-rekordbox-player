@@ -14,6 +14,7 @@
 #define TAGCACHE_FILE_TEMP "database_tmp.tcd"
 #define TAGCACHE_FILE_MASTER "database_idx.tcd"
 #define TAGCACHE_STATEFILE "database_state.tcd"
+#define PLAYLIST_CONTROL_FILE ".playlist_control"
 #define TAGCACHE_FILE_INDEX "database_%d.tcd"
 #define MAX_PATH 256
 #define TAG_COUNT 2
@@ -127,11 +128,36 @@ static void test_files(void)
     }
 }
 
+static void test_pending_boot(void)
+{
+    // The receiver supplies present=false, reset=false before the first mount.
+    FILE *queue = fopen(PLAYLIST_CONTROL_FILE, "w");
+    assert(queue && fputs("A.mp3", queue) >= 0 && !fclose(queue));
+    global_status.resume_index = 42;
+    boot_queue();
+    assert(!y2_prepare_database() && !bound && !tagcache_is_usable());
+    assert(y2_initial_screen(GO_TO_WPS) == GO_TO_ROOT);
+    assert(y2_initial_screen(GO_TO_DBBROWSER) == GO_TO_ROOT);
+    arrived_at_root();
+
+    // The same owner is verified on the next start.
+    present = true;
+    boot_queue();
+    assert(y2_prepare_database() && !bound && db_file_exists(TAGCACHE_FILE_MASTER));
+    assert(global_status.resume_index == 42 && y2_initial_screen(GO_TO_WPS) == GO_TO_WPS);
+    char track[16];
+    queue = fopen(PLAYLIST_CONTROL_FILE, "r");
+    assert(queue && fgets(track, sizeof(track), queue) && !strcmp(track, "A.mp3"));
+    fclose(queue);
+    present = false;
+}
+
 int main(void)
 {
     const char *files[] = {TAGCACHE_FILE_MASTER, TAGCACHE_FILE_TEMP, TAGCACHE_STATEFILE,
                            "database_0.tcd", "personal.m3u8", "database_changelog.txt"};
     for (int i = 0; i < 6; ++i) fclose(fopen(files[i], "w"));
+    test_pending_boot();
     assert(!y2_prepare_database() && db_file_exists(TAGCACHE_FILE_TEMP));
     assert(y2_database_unavailable() && !strcmp(message, "No SD card inserted"));
     assert(y2_catalog_unavailable("/sdcard/Rekordbox Playlists/"));
@@ -139,6 +165,8 @@ int main(void)
     assert(!y2_catalog_unavailable("/sdcard/Rekordbox Playlists Other"));
     assert(!y2_catalog_unavailable("/sdcard/My playlists"));
     present = reset = true;
+    boot_queue();
+    assert(!db_file_exists(PLAYLIST_CONTROL_FILE) && global_status.resume_index == -1);
     for (int i = 0; i < 4; ++i) {
         bad_remove = files[i];
         assert(!y2_prepare_database() && !bound && db_file_exists(files[i]));

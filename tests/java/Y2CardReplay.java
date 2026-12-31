@@ -19,11 +19,12 @@ public final class Y2CardReplay {
             else if (event.equals("cid")) System.out.println(Y2CardState.cardId(dir));
             else if (event.startsWith("prepare:")) {
                 String id = event.substring(8);
-                state.prepare(id.equals("?") ? null : id, false);
+                state.prepare(id.equals("?") ? null : id);
                 System.out.println(state.reset + "/" + state.returnToRoot);
-            } else if (event.equals("checking")) {
-                state.observe(Y2CardState.Mount.CHECKING);
-                state.prepare(null, true);
+            } else if (event.equals("checking") || event.equals("pending")) {
+                state.observe(event.equals("checking") ? Y2CardState.Mount.CHECKING
+                                                       : Y2CardState.Mount.PENDING);
+                state.prepare(null);
                 System.out.println(state.reset);
             } else {
                 boolean changed = state.lose(event.equals("internal") ? "/storage/sdcard0"
