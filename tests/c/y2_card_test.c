@@ -1,10 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
@@ -59,7 +62,20 @@ static struct browser {
 } tc;
 struct tree_context { const char *currdir; };
 struct item { const char *d_name; };
-#define path_append(buf, dir, file, n) snprintf(buf, n, "%s/%s", dir, file)
+#define DEBUGF(...) ((void)0)
+#define MIN(a,b) ((a) < (b) ? (a) : (b))
+#define open_utf8(path, flags) open_playlist(path, flags)
+static int open_playlist(const char *path, int flags)
+{
+    assert(!lost && !strcmp(path, "/sdcard/personal.m3u8"));
+    return open("personal.m3u8", flags);
+}
+static size_t test_strlcpy(char *dst, const char *src, size_t size)
+{
+    if (size) snprintf(dst, size, "%s", src);
+    return strlen(src);
+}
+#define strlcpy test_strlcpy
 
 /* Use the production config writer with only the three relevant settings. */
 #define RESUMEFILE ".resume.cfg"
@@ -86,6 +102,16 @@ static bool short_write, sync_error;
 #define fsync(fd) (sync_error ? -1 : fsync(fd))
 static void y2_card_root_reached(void) { interrupted = false; }
 #include "card.inc"
+#include "y2_card_resume.h"
+
+static void reload_resume_status(void)
+{
+    memset(&global_status, 0, sizeof(global_status));
+    FILE *saved = fopen(RESUMEFILE, "r");
+    assert(saved && fscanf(saved, "PVS: %d BRS: %d IDX: %d", &global_status.last_screen,
+                           &global_status.last_browser, &global_status.resume_index) == 3);
+    fclose(saved);
+}
 
 static void test_previous_screen(void)
 {
@@ -102,11 +128,7 @@ static void test_previous_screen(void)
     assert(arrived_at_root() == GO_TO_ROOT && !interrupted);
     // A second launch immediately reloads the persisted Previous Screen.
     reset = false;
-    memset(&global_status, 0, sizeof(global_status));
-    FILE *saved = fopen(RESUMEFILE, "r");
-    assert(saved && fscanf(saved, "PVS: %d BRS: %d IDX: %d", &global_status.last_screen,
-                           &global_status.last_browser, &global_status.resume_index) == 3);
-    fclose(saved);
+    reload_resume_status();
     assert(y2_initial_screen(global_status.last_screen) == GO_TO_ROOT);
     assert(global_status.last_browser == GO_TO_ROOT && global_status.resume_index == -1);
 }
@@ -131,12 +153,14 @@ static void test_files(void)
 static void test_pending_boot(void)
 {
     // The receiver supplies present=false, reset=false before the first mount.
+    const char saved[] = "P:6:/storage/sdcard1/Music:\nA:0:-1:A.mp3\n";
     FILE *queue = fopen(PLAYLIST_CONTROL_FILE, "w");
-    assert(queue && fputs("A.mp3", queue) >= 0 && !fclose(queue));
+    assert(queue && fputs(saved, queue) >= 0 && !fclose(queue));
     global_status.resume_index = 42;
     boot_queue();
     assert(!y2_prepare_database() && !bound && !tagcache_is_usable());
     assert(y2_initial_screen(GO_TO_WPS) == GO_TO_ROOT);
+    assert(playlist_resume() == -1);
     assert(y2_initial_screen(GO_TO_DBBROWSER) == GO_TO_ROOT);
     arrived_at_root();
 
@@ -145,15 +169,104 @@ static void test_pending_boot(void)
     boot_queue();
     assert(y2_prepare_database() && !bound && db_file_exists(TAGCACHE_FILE_MASTER));
     assert(global_status.resume_index == 42 && y2_initial_screen(GO_TO_WPS) == GO_TO_WPS);
-    char track[16];
+    char track[sizeof(saved)];
     queue = fopen(PLAYLIST_CONTROL_FILE, "r");
-    assert(queue && fgets(track, sizeof(track), queue) && !strcmp(track, "A.mp3"));
+    assert(queue && fread(track, 1, strlen(saved), queue) == strlen(saved));
+    assert(!memcmp(track, saved, strlen(saved)));
     fclose(queue);
     present = false;
 }
 
+static void save_file(const char *name, const char *text)
+{
+    FILE *f = fopen(name, "w");
+    assert(f && fputs(text, f) >= 0 && !fclose(f));
+}
+
+static void test_resume(const char *mode)
+{
+    const char *internal = "P:6:/sdcard/Music:\nA:0:-1:a.mp3\n"
+                           "Q:1:0:/storage/sdcard0/Music/b.mp3\n";
+    const char *card = "P:6::\nA:0:-1:/storage/sdcard1/Music/a.mp3\n";
+    reset = true; /* An ordinary boot with confirmed absence, no removal. */
+    init_resume();
+    global_status.resume_index = 1;
+    save_file(PLAYLIST_CONTROL_FILE, internal);
+    if (!strcmp(mode, "stop")) {
+        check_resume("/sdcard/Music/a.mp3", "/storage/sdcard0/Music/b.mp3");
+        lost = true;
+        assert(playlist_resume() == -1);
+        return;
+    }
+    if (!strcmp(mode, "restart")) {
+        global_status.last_screen = GO_TO_WPS;
+        assert(y2_save_card_status());
+        reload_resume_status();
+        boot_queue();
+        assert(db_file_exists(PLAYLIST_CONTROL_FILE) && global_status.resume_index == 1);
+        assert(y2_initial_screen(global_status.last_screen) == GO_TO_WPS);
+        assert(y2_initial_screen(GO_TO_DBBROWSER) == GO_TO_ROOT && !tagcache_is_usable());
+        check_resume("/sdcard/Music/a.mp3", "/storage/sdcard0/Music/b.mp3");
+        return;
+    }
+    if (!strcmp(mode, "playlist")) {
+        save_file("personal.m3u8", "#EXTM3U\r\na.mp3\r\n/sdcard/b.mp3");
+        save_file(PLAYLIST_CONTROL_FILE, "P:6:/sdcard:personal.m3u8\n");
+        boot_queue();
+        check_resume("/sdcard/a.mp3", "/sdcard/b.mp3");
+        save_file("personal.m3u8", "a.mp3\n/storage/sdcard1/b.mp3\n");
+        assert(playlist_resume() == -1);
+        boot_queue();
+        assert(global_status.resume_index == -1 && db_file_exists("personal.m3u8"));
+        return;
+    }
+    if (!strcmp(mode, "paths")) {
+        const char *blocked[] = {
+            "P:6:/mnt/media_rw/sdcard1:card.m3u8\n",
+            "P:6:/sdcard/Rekordbox Playlists:export.m3u8\n",
+            "P:6:/sdcard:\nA:0:-1:a.mp3\nQ:1:0:/storage/sdcard1/b.mp3\n",
+            "P:6::\nA:0:-1:/sdcard/../storage/sdcard1/b.mp3\n",
+            "P:6::\nA:0:-1:/storage/sdcard01/b.mp3\n",
+            "P:6::\nA:0:-1:/sdcard/b.mp3",
+        };
+        for (unsigned i = 0; i < sizeof(blocked)/sizeof(blocked[0]); ++i) {
+            save_file(PLAYLIST_CONTROL_FILE, blocked[i]);
+            assert(playlist_resume() == -1);
+        }
+        /* A late card entry in a long dynamic playlist must still block it. */
+        FILE *queue = fopen(PLAYLIST_CONTROL_FILE, "w");
+        assert(queue && fputs("P:6::\n", queue) >= 0);
+        for (int i = 0; i < 120; ++i)
+            assert(fprintf(queue, "A:%d:-1:/mnt/media_rw/sdcard0/%d.mp3\n", i, i) > 0);
+        assert(!fclose(queue) && playlist_y2_internal_queue());
+        queue = fopen(PLAYLIST_CONTROL_FILE, "a");
+        assert(queue && fputs("Q:120:-1:/storage/sdcard1/b.mp3\n", queue) >= 0);
+        assert(!fclose(queue) && playlist_resume() == -1);
+        return;
+    }
+    assert(!strcmp(mode, "card"));
+    save_file(PLAYLIST_CONTROL_FILE, card);
+    assert(playlist_resume() == -1);
+    boot_queue();
+    assert(global_status.resume_index == -1 && !db_file_exists(PLAYLIST_CONTROL_FILE));
+    present = interrupted = true;
+    global_status.resume_index = 0;
+    save_file(PLAYLIST_CONTROL_FILE, card);
+    boot_queue();
+    assert(global_status.resume_index == -1 && !db_file_exists(PLAYLIST_CONTROL_FILE));
+    assert(y2_initial_screen(GO_TO_WPS) == GO_TO_ROOT && playlist_resume() == -1);
+    arrived_at_root();
+    save_file(PLAYLIST_CONTROL_FILE, card); /* fresh selection on B */
+    global_status.resume_index = 0;
+    assert(playlist_resume() == 0);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2) {
+        test_resume(argv[1]);
+        return 0;
+    }
     if (argc > 1) {
         // Start with the flags passed to initCard by the USB receiver replay.
         assert(argc == 4);

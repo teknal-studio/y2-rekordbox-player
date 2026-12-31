@@ -188,6 +188,8 @@ The generated folder is `/sdcard/Rekordbox Playlists` on internal storage. If th
 
 On the first removal signal, Rockbox mutes and stops playback, closes the old library and returns to the main menu. Without a card, Database and the generated Playlists menu show “No SD card inserted”. Reinserting or replacing a card does not restart music. Select a track to play again. If Rockbox cannot verify the card’s identity, it needs a fresh database initialization for that session.
 
+You can still play music from internal storage through Files. With no card inserted, Play and Now Playing can resume an internal-only queue after Stop or a restart. A playlist saved internally still needs the card if any of its tracks are on the card.
+
 ### Checking an export on a computer
 
 You can also generate the playlists on a computer to check an export or use it with another player.

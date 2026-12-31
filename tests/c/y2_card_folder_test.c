@@ -64,6 +64,8 @@ static bool present, reset;
 static struct { int resume_index; } global_status;
 #define y2_card_present() (present && !lost)
 #define y2_reset_database() reset
+#define y2_card_return_to_root() false
+#define playlist_y2_internal_queue() false
 #include "folder.inc"
 
 static void *advance(void *arg) {

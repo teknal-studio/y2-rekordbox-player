@@ -18,6 +18,11 @@ class NativeCard(unittest.TestCase):
         main = (APPS / 'main.c').read_text()
         cache = (APPS / 'tagcache.c').read_text()
         root = (APPS / 'root_menu.c').read_text()
+        playlist = (APPS / 'playlist.c').read_text()
+        commands = (APPS / 'playlist.h').read_text()
+        firmware = APPS.parent / 'firmware'
+        path = (firmware / 'common/pathfuncs.c').read_text()
+        path_header = (firmware / 'export/pathfuncs.h').read_text()
         catalog = (APPS / 'playlist_catalog.c').read_text()
         files = (APPS / 'filetree.c').read_text()
         settings = (APPS / 'settings.c').read_text()
@@ -29,18 +34,31 @@ class NativeCard(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
             (tmp / 'card.inc').write_text(
-                function(cache, 'static bool y2_retire_db_file(')
+                section(path_header, '#define PATH_SEPCH', '#ifndef ROOT_VOLUME')
+                + section(path_header, '#define GOBBLE_PATH_SEPCH', '/* return a pointer to the character following a path component')
+                + function(path_header, 'static inline bool path_is_absolute(')
+                + function(path, 'int path_strip_drive(')
+                + function(path, 'void path_correct_separators(')
+                + function(path, 'void path_remove_dot_segments (')
+                + function(path, 'size_t path_append_ex(')
+                + function(path, 'size_t path_append(')
+                + function(cache, 'static bool y2_retire_db_file(')
                 + function(cache, 'static bool y2_prepare_database(')
                 + function(cache, 'bool tagcache_is_usable(')
-                + function(root, 'static int y2_initial_screen(')
                 + function(root, 'static bool y2_database_unavailable(')
                 + function(catalog, 'static bool y2_generated_catalog(')
                 + function(catalog, 'bool y2_catalog_hidden(')
                 + function(catalog, 'static bool y2_catalog_unavailable(')
+                + section(commands, '#define PLAYLIST_FLAG_DIRPLAY', 'struct playlist_info')
+                + function(playlist, 'static ssize_t format_track_path(')
+                + function(playlist, 'static enum playlist_command pl_cmds_start(')
+                + function(playlist, 'static enum playlist_command pl_cmds_run(')
+                + section(playlist, 'static bool y2_internal_path(', '\n#endif')
+                + function(root, 'static int y2_initial_screen(')
                 + function(settings, 'static bool settings_write_config(')
                 + function(settings, 'bool y2_save_card_status(')
                 + 'static void boot_queue(void) {\n'
-                + section(main, '    if (y2_reset_database())', '    y2_boot_event(Y2_BOOT_DATABASE,')
+                + section(main, '    if (y2_reset_database()', '    y2_boot_event(Y2_BOOT_DATABASE,')
                 + '}\n'
                 + 'static int arrived_at_root(void) { int previous_browser = 0;\n'
                 + section(root, '                global_status.last_screen = GO_TO_ROOT; /* We',
@@ -60,6 +78,22 @@ class NativeCard(unittest.TestCase):
                 + after_input + 'return button; }\n'
                 + 'static int after_browse(struct browser *tc) {\n#ifdef INNIOASIS_Y2\n'
                 + after_browse + 'return -99; }\n')
+            (tmp / 'resume.inc').write_text(
+                section(commands, 'struct playlist_info\n{', 'struct playlist_track_info')
+                + section(playlist, '#define PLAYLIST_CONTROL_FILE_LTS_VERSION', 'static struct playlist_info on_disk_playlist')
+                + function(playlist, 'static int pl_open_playlist(')
+                + function(playlist, 'static void pl_close_fd(')
+                + function(playlist, 'static void pl_close_playlist(')
+                + function(playlist, 'static void pl_close_control(')
+                + function(playlist, 'static bool is_m3u8_name(')
+                + function(playlist, 'static int rotate_index(')
+                + function(playlist, 'static void update_playlist_filename_unlocked(')
+                + function(playlist, 'static void empty_playlist_unlocked(')
+                + function(playlist, 'static int add_indices_to_playlist(')
+                + function(playlist, 'static int add_track_to_playlist_unlocked(')
+                + function(playlist, 'static int get_track_filename(')
+                + function(playlist, 'int playlist_resume(void)\n{')
+                + function(playlist, 'void playlist_resume_track('))
             exe = tmp / 'card'
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', tmp,
                             'tests/c/y2_card_test.c', '-o', exe], cwd=ROOT, check=True)
@@ -68,6 +102,12 @@ class NativeCard(unittest.TestCase):
     def test_loss_and_boot_guards(self):
         with self.boot_harness() as exe:
             subprocess.run([exe], cwd=exe.parent, check=True, timeout=5)
+
+    def test_queue_resume_without_card(self):
+        with self.boot_harness() as exe:
+            for mode in ('stop', 'restart', 'playlist', 'paths', 'card'):
+                with self.subTest(mode=mode):
+                    subprocess.run([exe, mode], cwd=exe.parent, check=True, timeout=5)
 
     def test_loss_during_database_search_and_commit(self):
         cache = (APPS / 'tagcache.c').read_text()
