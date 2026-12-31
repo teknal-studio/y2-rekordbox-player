@@ -382,7 +382,12 @@ int main(int argc, char **argv)
     assert(y2_card_ready() && current_tcmh.tch.entry_count==1);
     track("card/song.mp3","First",0,4);
     assert(tracks_seen==1 && last_step==tagcache_get_max_commit_step());
-    if (!strcmp(argv[1],"cancel")) {
+    if (!strcmp(argv[1],"ambiguous")) {
+        /* The CID exists, but two raw mounts claim the slot. The rating
+         * above must stay local to this run, even across a cold restart. */
+        assert(access("y2-db/" A "/current",F_OK)==-1 && errno==ENOENT);
+        assert(access("y2-db/anonymous/current",F_OK)==-1 && errno==ENOENT);
+    } else if (!strcmp(argv[1],"cancel")) {
         for (int i=0; i<2; ++i) {
             cancel_step = i ? 3 : 0;
             mount_card(A);

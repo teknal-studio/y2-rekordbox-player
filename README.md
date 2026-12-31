@@ -167,7 +167,9 @@ Insert a microSD card and the Y2 scans it automatically, even on first use. A fu
 
 The screen shows tracks found and then database indexing steps. Large libraries can take a while. Press Back to hide progress while scanning continues. Open Music Database to see progress again. When indexing finishes, the screen closes and the library is ready.
 
-If the Y2 can read the card’s hardware ID, it remembers the card after a successful scan. Ratings, play counts and resume positions carry over for tracks at the same path on that card. Moving or renaming a track gives it a fresh history. Cards without a readable ID get a fresh library each time.
+The Y2 remembers a card only after a successful scan with a verified hardware ID. Ratings, play counts and resume positions carry over for tracks at the same path on that card. Moving or renaming a track gives it a fresh history.
+
+If the Y2 can’t reliably identify the card, it still scans automatically. You can browse the library until you remove the card or restart the player. The next scan starts fresh and won’t reuse history from that session.
 
 If you see “Database not updated”, check the card and free space on the player. Reinsert the card or choose Settings → General Settings → Database → Initialize Now to retry. Update Now also runs a full scan of a ready library.
 

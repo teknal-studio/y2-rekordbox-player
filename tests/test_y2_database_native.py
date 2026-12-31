@@ -116,6 +116,11 @@ class Tagcache(unittest.TestCase):
     def test_unidentified_cards_auto_scan_without_sharing_history(self):
         self.build_and_run("anonymous")
 
+    def test_ambiguous_card_stays_temporary_across_restarts(self):
+        # Keep the indexes on disk. Each launch must start with fresh history
+        # until the mount is unambiguous and the first identified scan succeeds.
+        self.build_and_run("ambiguous", "ambiguous", "history")
+
     def test_history_by_card_and_path(self):
         self.build_and_run("history")
 
@@ -140,7 +145,7 @@ class Tagcache(unittest.TestCase):
     def test_open_browser_swap(self):
         self.build_and_run("browser")
 
-    def build_and_run(self, case):
+    def build_and_run(self, *cases):
         apps = Path(ROOT) / 'rockbox/apps'
         code = (apps / 'tagcache.c').read_text()
         header = (apps / 'tagcache.h').read_text()
@@ -184,5 +189,9 @@ class Tagcache(unittest.TestCase):
             (root / 'card').mkdir()
             (root / 'sys/179:9/device').mkdir(parents=True)
             (root / 'sys/179:9/device/type').write_text('SD\n')
-            (root / 'mountinfo').write_text('19 1 179:9 / /mnt/media_rw/sdcard1 rw\n')
-            subprocess.run([root / 'test', case], cwd=tmp, check=True, timeout=45)
+            for case in cases:
+                mounts = '19 1 179:9 / /mnt/media_rw/sdcard1 rw\n'
+                if case == 'ambiguous':
+                    mounts += '20 1 179:9 / /mnt/media_rw/sdcard1 rw\n'
+                (root / 'mountinfo').write_text(mounts)
+                subprocess.run([root / 'test', case], cwd=tmp, check=True, timeout=45)
