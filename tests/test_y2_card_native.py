@@ -1,4 +1,5 @@
 """Compile production card checks with a disposable database and menu."""
+from contextlib import contextmanager
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,7 +12,9 @@ APPS = Path(ROOT, 'rockbox/apps')
 
 
 class NativeCard(unittest.TestCase):
-    def test_loss_and_boot_guards(self):
+    @staticmethod
+    @contextmanager
+    def boot_harness():
         main = (APPS / 'main.c').read_text()
         cache = (APPS / 'tagcache.c').read_text()
         root = (APPS / 'root_menu.c').read_text()
@@ -60,7 +63,11 @@ class NativeCard(unittest.TestCase):
             exe = tmp / 'card'
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', tmp,
                             'tests/c/y2_card_test.c', '-o', exe], cwd=ROOT, check=True)
-            subprocess.run([exe], cwd=tmp, check=True, timeout=5)
+            yield exe
+
+    def test_loss_and_boot_guards(self):
+        with self.boot_harness() as exe:
+            subprocess.run([exe], cwd=exe.parent, check=True, timeout=5)
 
     def test_loss_during_database_search_and_commit(self):
         cache = (APPS / 'tagcache.c').read_text()

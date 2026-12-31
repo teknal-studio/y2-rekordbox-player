@@ -152,8 +152,22 @@ static void test_pending_boot(void)
     present = false;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc > 1) {
+        // Start with the flags passed to initCard by the USB receiver replay.
+        assert(argc == 4);
+        present = !strcmp(argv[1], "true");
+        reset = !strcmp(argv[2], "true");
+        interrupted = !strcmp(argv[3], "true");
+        global_status.resume_index = 42;
+        boot_queue();
+        assert(y2_prepare_database() == present);
+        if (interrupted) arrived_at_root();
+        printf("%d\n", global_status.resume_index);
+        return 0;
+    }
+
     const char *files[] = {TAGCACHE_FILE_MASTER, TAGCACHE_FILE_TEMP, TAGCACHE_STATEFILE,
                            "database_0.tcd", "personal.m3u8", "database_changelog.txt"};
     for (int i = 0; i < 6; ++i) fclose(fopen(files[i], "w"));

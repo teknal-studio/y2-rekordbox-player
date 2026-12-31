@@ -12,6 +12,9 @@ import java.util.concurrent.TimeUnit;
  * Each run uses a disposable app directory and a read-only card. */
 public class Y2CardServiceReplay {
     static final String CARD = Y2CardState.CARD;
+    static final String HOME = "/storage/sdcard0";
+    static final String A = "11111111111111111111111111111111";
+    static final String B = "22222222222222222222222222222222";
     static final Context ctx = new Context();
     static final CountDownLatch blocked = new CountDownLatch(1), release = new CountDownLatch(1);
     static boolean shared;
@@ -22,15 +25,68 @@ public class Y2CardServiceReplay {
         assert ctx.starts == starts + 1;
     }
 
-    private static void pendingMount(String mode) throws Exception {
-        String a = "11111111111111111111111111111111";
+    private static File seedCard() throws Exception {
         File card = new File("mmc/mmc1/mmc1:0001");
         assert card.mkdirs();
         Files.write(new File(card, "type").toPath(), "SD".getBytes("US-ASCII"));
         File cid = new File(card, "cid");
-        Files.write(cid.toPath(), a.getBytes("US-ASCII"));
+        Files.write(cid.toPath(), A.getBytes("US-ASCII"));
+        Files.write(new File("database.owner").toPath(), A.getBytes("US-ASCII"));
+        return cid;
+    }
+
+    private static void usbReturn(String mode) throws Exception {
+        File cid = seedCard();
         File owner = new File("database.owner");
-        Files.write(owner.toPath(), a.getBytes("US-ASCII"));
+        File loss = new File("card.removed");
+        Y2PlaylistSync.start(ctx);
+        completeSync();
+        Y2CardState state = Y2PlaylistSync.card();
+        long mounted = state.generation();
+        assert state.preparedMount() && state.catalog && !state.reset;
+        assert !Y2StartGate.SHARED.processUsed();
+
+        Y2DiskMode.sharing = true;
+        Environment.home = Environment.status = Environment.MEDIA_SHARED;
+        ctx.event(Intent.ACTION_MEDIA_SHARED, HOME);
+        ctx.event(Intent.ACTION_MEDIA_SHARED, CARD);
+        // Disk mode sees the cable disconnect first, before either volume returns.
+        Y2DiskMode.sharing = false;
+        ctx.event("android.intent.action.UMS_DISCONNECTED", null);
+        long shared = state.generation();
+        Environment.status = Environment.MEDIA_UNMOUNTED;
+        ctx.event(Intent.ACTION_MEDIA_UNMOUNTED, CARD);
+        assert state.generation() == shared && !loss.exists() : "USB unmount recorded as loss";
+        assert !state.isCurrent(mounted) && !state.catalog;
+        assert ctx.starts == 1 && RockboxService.stops == 0;
+
+        boolean absent = mode.equals("return-absent");
+        boolean swap = mode.equals("return-swap");
+        if (absent) {
+            // The remount check alone has to notice the missing card.
+            Environment.status = Environment.MEDIA_REMOVED;
+        } else {
+            Environment.status = Environment.MEDIA_CHECKING;
+            ctx.event(Intent.ACTION_MEDIA_CHECKING, CARD);
+            if (swap) Files.write(cid.toPath(), B.getBytes("US-ASCII"));
+            Environment.status = Environment.MEDIA_MOUNTED;
+            ctx.event(Intent.ACTION_MEDIA_MOUNTED, CARD);
+        }
+        assert ctx.starts == 1 && !loss.exists() && owner.exists();
+        Environment.home = Environment.MEDIA_MOUNTED;
+        ctx.event(Intent.ACTION_MEDIA_MOUNTED, HOME);
+        completeSync();
+        assert state.preparedMount() == !absent && state.catalog == !absent;
+        assert state.reset == (absent || swap) && state.returnToRoot == (absent || swap);
+        assert loss.exists() == absent && owner.exists() == !absent;
+        if (!absent) assert A.equals(new String(Files.readAllBytes(owner.toPath()), "US-ASCII"));
+        System.out.println(mode + " " + state.preparedMount() + " " + state.reset
+                + " " + state.returnToRoot);
+    }
+
+    private static void pendingMount(String mode) throws Exception {
+        File cid = seedCard();
+        File owner = new File("database.owner");
         File loss = new File("card.removed");
         boolean recorded = mode.equals("pending-recorded");
         if (recorded) assert loss.createNewFile();
@@ -82,7 +138,7 @@ public class Y2CardServiceReplay {
             assert loss.exists() && !owner.exists() && state.reset && state.returnToRoot;
             return;
         }
-        if (swap) Files.write(cid.toPath(), "22222222222222222222222222222222".getBytes("US-ASCII"));
+        if (swap) Files.write(cid.toPath(), B.getBytes("US-ASCII"));
         Environment.status = Environment.MEDIA_MOUNTED;
         ctx.event(Intent.ACTION_MEDIA_MOUNTED, CARD);
         if (active) {
@@ -102,7 +158,7 @@ public class Y2CardServiceReplay {
         completeSync();
         assert state.preparedMount() && state.catalog && !state.sessionOnly();
         assert state.reset == swap && state.returnToRoot == swap;
-        assert !loss.exists() && a.equals(new String(Files.readAllBytes(owner.toPath()), "US-ASCII"));
+        assert !loss.exists() && A.equals(new String(Files.readAllBytes(owner.toPath()), "US-ASCII"));
         if (!swap) {
             ctx.event(Intent.ACTION_MEDIA_UNMOUNTED, CARD);
             completeSync();
@@ -177,6 +233,10 @@ public class Y2CardServiceReplay {
             public void checkWrite(String file) { assert !file.startsWith(CARD) : file; }
             public void checkDelete(String file) { checkWrite(file); }
         });
+        if (mode.startsWith("return-")) {
+            usbReturn(mode);
+            return;
+        }
         if (mode.startsWith("pending-")) {
             pendingMount(mode);
             return;
@@ -224,8 +284,9 @@ public class Y2CardServiceReplay {
         // USB can take and release storage before the first native start.
         Y2DiskMode.sharing = true;
         ctx.event(Intent.ACTION_MEDIA_EJECT, CARD);
+        assert state.isCurrent(first);
         ctx.event(Intent.ACTION_MEDIA_SHARED, CARD);
-        assert state.isCurrent(first) && !new File("card.removed").exists();
+        assert !state.isCurrent(first) && !new File("card.removed").exists();
         Y2DiskMode.sharing = false;
         ctx.event("android.intent.action.UMS_DISCONNECTED", null);
         completeSync();
@@ -306,9 +367,11 @@ class Handler {
 class Looper { static Looper getMainLooper() { return null; } }
 class Environment {
     static final String MEDIA_MOUNTED = "mounted", MEDIA_MOUNTED_READ_ONLY = "mounted_ro",
-        MEDIA_CHECKING = "checking", MEDIA_SHARED = "shared", MEDIA_UNMOUNTED = "unmounted";
+        MEDIA_CHECKING = "checking", MEDIA_SHARED = "shared", MEDIA_UNMOUNTED = "unmounted",
+        MEDIA_REMOVED = "removed";
     static int queries;
-    static String getExternalStorageState() { queries++; return MEDIA_MOUNTED; }
+    static String home = MEDIA_MOUNTED;
+    static String getExternalStorageState() { queries++; return home; }
     static String status = MEDIA_MOUNTED_READ_ONLY;
     static String getStorageState(File f) { queries++; return status; }
 }

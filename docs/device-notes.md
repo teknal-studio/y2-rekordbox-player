@@ -33,6 +33,8 @@ restored playback and a prompt. Check the wheel, hold and volume after wake.
 
 At startup or after USB sharing, Android can report the card as unmounted before it starts checking it. Rockbox keeps the library unavailable during that interval and preserves the index, queue and resume position until it can verify the card. A recorded removal still takes priority. Once checking begins, an unmount counts as a loss.
 
+The host replay also covers USB disconnect while internal storage is still shared. Rockbox remembers that USB took the storage through the temporary unmount. When internal storage returns, Rockbox checks the card again. The same verified card keeps its saved library and playback position. A different or absent card clears both.
+
 Rockbox treats Android’s eject, unmount and removal notifications for `/storage/sdcard1` as a single loss. USB sharing has its own handover. The retiring process mutes its AudioTrack before storage cleanup, cancels playback and leaves a private marker so a restart opens the main menu. The new process checks the removable SD CID before reusing an internal index. An ambiguous or inaccessible CID limits indexing to the current session. Playlist reuse also requires matching hashes of the export and generated files.
 
 Host tests use simulated media events, a fake AudioTrack, JNI and native Rockbox functions. They cover a blocked write and read, delayed callbacks, interrupted browsing, a handover timeout, a replacement export with the same size and timestamp and preservation of user files. The service replay rejects writes to a read-only card fixture and compares its file manifest before and after.
