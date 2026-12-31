@@ -187,6 +187,43 @@ class StoreTest(unittest.TestCase):
         self.assertIn('System 2023/Emotion/HAPPY.m3u8', found)
         self.assertTrue(self.stamp_text().endswith(' ok'))
 
+    def test_matching_time_and_size_do_not_authorize_a_different_export(self):
+        self.assertEqual(self.store().returncode, 0)
+        st = os.stat(self.pdb)
+        with open(self.pdb, 'r+b') as f:
+            data = f.read()
+            f.seek(0)
+            f.write(data.replace(b'Top Hits', b'New List'))
+        os.utime(self.pdb, (st.st_atime, st.st_mtime))
+        self.assertEqual(self.store('--check').stdout.strip(), b'needed')
+        self.assertEqual(self.store().returncode, 0)
+        self.assertIn('New List.m3u8', tree_of(self.live))
+        self.assertNotIn('Top Hits.m3u8', tree_of(self.live))
+
+    def test_owner_change_mid_swap_and_missing_or_failed_export(self):
+        result = java_host.run_java('Y2StoreReplay', self.work, work=self.work)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+
+    def test_interrupted_generation_cannot_publish(self):
+        before = tree_of(self.live)
+        self.assertEqual(self.store('--eject').returncode, 1)
+        self.assertEqual(tree_of(self.live), before)
+        self.assertFalse(os.path.exists(self.stamp))
+
+    def test_unknown_and_modified_files_survive_replacement(self):
+        self.assertEqual(self.store().returncode, 0)
+        with open(os.path.join(self.live, 'Top Hits.m3u8'), 'wb') as f:
+            f.write(b'user edit')
+        for suffix in ('.new', '.old'):
+            os.mkdir(self.live + suffix)
+            with open(os.path.join(self.live + suffix, 'mine.m3u8'), 'wb') as f:
+                f.write(suffix.encode())
+        self.assertEqual(self.store().returncode, 0)
+        files = [data for path, (data, _) in tree_of(self.work).items()
+                 if path.startswith('Rekordbox Playlists.saved-')]
+        for original in [b'#EXTM3U\n', b'user edit', b'.old', b'.new']:
+            self.assertIn(original, files)
+
     def test_failure_mid_write_keeps_live_tree(self):
         before = tree_of(self.live)
         r = self.store('--fail-after', '1')

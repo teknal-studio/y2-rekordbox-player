@@ -40,7 +40,7 @@ Feature complete. The project builds on Innioasis's own Y2 firmware, **Original 
 - rekordbox playlists in rekordbox order, with folders, and titles in playlist lists. The Y2 rebuilds them by itself when the card has a new rekordbox export (see [Playlists](#playlists)).
 - USB disk mode: plugged into a CDJ-3000 or a computer, the Y2 shares its storage by itself and shows a reminder to eject. The card is the first USB drive and internal storage the second, for players that read only the first drive.
 - Hold, like an iPod's hold switch: hold Back for 4 seconds to lock the click wheel buttons, and again to unlock them. A ring counts down; let go early to cancel. The volume keys stay live, and a red padlock shows on Now Playing.
-- The Rockbox database (browse by Artist, Album, Genre) indexes the card only; its files stay on internal storage. Build it once with Settings → General Settings → Database → Initialize Now.
+- The Rockbox database (browse by Artist, Album, Genre) indexes the card only; its files stay on internal storage. For a new card, use Settings → General Settings → Database → Initialize Now.
 
 - Long sessions: playback ran 1 h 39 min on battery with no drops. The Y2 turns itself off after 15 minutes idle (stopped or paused).
 
@@ -180,11 +180,17 @@ If the updater hangs right after "fuse library not installed" and then times out
 
 ## Playlists
 
-The Y2 keeps its Playlists menu in step with rekordbox by itself. Export your library to the card from rekordbox as usual, in your computer's card slot or through the Y2's disk mode. When the card next mounts on the Y2, it reads `PIONEER/rekordbox/export.pdb`, and if the export is new it shows "SYNCING PLAYLISTS", rebuilds the tree in `/sdcard/Rekordbox Playlists` on internal storage, and restarts Rockbox with it: your folders, your playlists, in rekordbox order. An unchanged export is skipped. The card is only read, never written, and a failed sync keeps the playlists you had.
+Export your library to the card from rekordbox as usual, in a card reader or through the Y2’s USB disk mode. When the card mounts, the Y2 reads `PIONEER/rekordbox/export.pdb` and checks which card and export the playlists belong to. “SYNCING PLAYLISTS” appears while it rebuilds the folders and playlists in rekordbox order. The sync only reads the card. If the export is missing or unreadable, the Playlists menu stays empty.
 
-That folder belongs to the sync, which replaces it on each new export, so don't save your own playlists into it.
+The generated folder is `/sdcard/Rekordbox Playlists` on internal storage. If the Y2 finds edits or files it cannot identify when replacing that folder, it keeps the old folder alongside it with a `.saved-…` suffix. Keep personal playlists in a separate folder for easy access.
 
-The same logic runs on a computer, which is handy for checking an export or for another player:
+### If the card is removed
+
+On the first removal signal, Rockbox mutes and stops playback, closes the old library and returns to the main menu. Without a card, Database and the generated Playlists menu show “No SD card inserted”. Reinserting or replacing a card does not restart music. Select a track to play again. If Rockbox cannot verify the card’s identity, it needs a fresh database initialization for that session.
+
+### Checking an export on a computer
+
+You can also generate the playlists on a computer to check an export or use it with another player.
 
 ```sh
 python3 -I tools/pdb_playlists.py /Volumes/CARD/PIONEER/rekordbox/export.pdb --playlists /tmp/Playlists

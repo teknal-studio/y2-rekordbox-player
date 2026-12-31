@@ -17,6 +17,8 @@ WRITER = r"""
 #include <assert.h>
 #define INNIOASIS_Y2
 #define MIN(a,b) ((a)<(b)?(a):(b))
+static int card_invalid;
+#define y2_card_lost() __atomic_load_n(&card_invalid, __ATOMIC_ACQUIRE)
 #define pcm_is_playing() true
 #define pcm_play_dma_status_callback(s) ((void)0)
 static jmethodID start_nontrack_method, write_method;
@@ -41,19 +43,23 @@ JNIEXPORT void JNICALL Java_org_rockbox_RockboxPCM_channelStart(JNIEnv *env, job
 JNIEXPORT void JNICALL Java_org_rockbox_RockboxPCM_init(JNIEnv *env, jobject obj) {
     jclass cls = (*env)->GetObjectClass(env, obj);
     start_nontrack_method = (*env)->GetMethodID(env, cls, "startNonTrack", "(I)V");
-    write_method = (*env)->GetMethodID(env, cls, "write", "([BII)I");
+    write_method = (*env)->GetMethodID(env, cls, "writeAudio", "([BII)I");
 }
 """
 
-TRACK = r"""
+OUTPUT = r"""
 package org.rockbox;
 import org.rockbox.Y2VolumeController.Snapshot;
 
 class AudioTrack {
-    boolean playing = true, buffered;
+    boolean playing = true, buffered, failFlush, retiring;
     float left, right;
-    void pause() { assert playing && left == 0 && right == 0; playing = false; }
-    void flush() { assert !playing && buffered; buffered = false; }
+    void pause() { assert (playing || retiring) && left == 0 && right == 0; playing = false; }
+    void flush() {
+        assert !playing && (buffered || retiring);
+        if (failFlush) throw new IllegalStateException();
+        buffered = false;
+    }
     void play() { assert !playing && !buffered; playing = true; }
 }
 
@@ -74,6 +80,9 @@ class RockboxPCM extends AudioTrack implements Y2VolumeController.Port {
         if (buffered) assert l == 0 && r == 0;
         left = l; right = r;
     }
+"""
+
+TRACK = r"""
     private int write(byte[] data, int off, int size) {
         assert playing && !Thread.holdsLock(volume);
         if (data[off] == 1) {
@@ -109,25 +118,30 @@ class RockboxPCM extends AudioTrack implements Y2VolumeController.Port {
 """
 
 
+def run_output_harness(script, modes, java_extra='', native_extra=''):
+    java = (Path(ROOT) / java_host.SRC / 'RockboxPCM.java').read_text()
+    native = (Path(ROOT) / 'rockbox/firmware/target/hosted/android/pcm-android.c').read_text()
+    with tempfile.TemporaryDirectory() as directory:
+        tmp = Path(directory)
+        (tmp / 'RockboxPCM.java').write_text(
+            OUTPUT + script + section(java, '    private static volatile boolean cardLost;',
+                                      '    private void postVolume(') + '}\n' + java_extra)
+        (tmp / 'writer.c').write_text(WRITER + native_extra + function(
+            native, 'JNIEXPORT jint JNICALL\nJava_org_rockbox_RockboxPCM_nativeWrite('))
+        mounts = [(directory, '/src'), (java_host.compile_classes(), '/classes')]
+        cmd = java_host._docker(['sh', '-ec', '''
+            cd /src
+            headers="$(dirname "$(readlink -f "$(command -v javac)")")/../include"
+            cc -shared -fPIC -I"$headers" -I"$headers/linux" writer.c -o libwriter.so
+            javac -source 1.7 -target 1.7 -nowarn -cp /classes -d . RockboxPCM.java
+            for mode in "$@"; do
+                timeout 15 java -ea -cp .:/classes -Djava.library.path=. org.rockbox.RockboxPCM "$mode"
+            done
+        ''', 'sh', *modes], mounts)
+        subprocess.run(cmd, check=True)
+
+
 @java_host.skip_unless_available
 class NonTrackOutput(unittest.TestCase):
     def test_flush_after_inflight_write_on_speaker_and_after_reinsertion(self):
-        java = (Path(ROOT) / java_host.SRC / 'RockboxPCM.java').read_text()
-        native = (Path(ROOT) / 'rockbox/firmware/target/hosted/android/pcm-android.c').read_text()
-        with tempfile.TemporaryDirectory() as directory:
-            tmp = Path(directory)
-            (tmp / 'RockboxPCM.java').write_text(
-                TRACK + section(java, '    private void startNonTrack(', '\n    }') + '\n    }\n}\n')
-            (tmp / 'writer.c').write_text(WRITER + function(
-                native, 'JNIEXPORT jint JNICALL\nJava_org_rockbox_RockboxPCM_nativeWrite('))
-            mounts = [(directory, '/src'), (java_host.compile_classes(), '/classes')]
-            cmd = java_host._docker(['sh', '-ec', '''
-                cd /src
-                headers="$(dirname "$(readlink -f "$(command -v javac)")")/../include"
-                cc -shared -fPIC -I"$headers" -I"$headers/linux" writer.c -o libwriter.so
-                javac -source 1.7 -target 1.7 -nowarn -cp /classes -d . RockboxPCM.java
-                for plugged in true false; do
-                    java -ea -cp .:/classes -Djava.library.path=. org.rockbox.RockboxPCM "$plugged"
-                done
-            '''], mounts)
-            subprocess.run(cmd, check=True)
+        run_output_harness(TRACK, ['true', 'false'])
