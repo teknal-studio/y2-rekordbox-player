@@ -15,6 +15,7 @@ from helpers import ROOT
 IMAGE = 'y2-rockbox-build'
 SRC = 'rockbox/android/y1/src/org/rockbox'
 JAVA_FILES = ['Y2Pdb.java', 'Y2PlaylistWriter.java', 'Y2PlaylistStore.java', 'Y2Hold.java', 'Y2StartGate.java',
+              'Y2BootProgress.java',
               'Y2Volume.java', 'Y2VolumeController.java', 'Y2VolumeReplay.java']
 
 _classes = None
@@ -46,6 +47,7 @@ def compile_classes():
     if _classes is None:
         _classes = tempfile.mkdtemp(prefix='y2java-')
         srcs = [f'/repo/{SRC}/{f}' for f in JAVA_FILES]
+        srcs.append('/repo/tests/java/Y2BootReplay.java')
         r = subprocess.run(_docker(['javac', '-source', '1.7', '-target', '1.7',
                                     '-encoding', 'US-ASCII', '-nowarn',
                                     '-d', '/classes'] + srcs,
