@@ -13,7 +13,7 @@ The kit is what a release publishes, and what the desktop installer
                  the patch carries only what the build added or changed.
   manifest.json  the files to flash with their SHA-256s, which stock
                  firmware the patches apply to, and where the boot animation
-                 sits in system.img (from build_rom.py's ZIP.info.json).
+                 and optional menu title sit in system.img (from ZIP.info.json).
 
 A patch bigger than its ceiling stops the release: it would mean vendor data
 got into it. Needs the zstd command-line tool, 1.5 or newer.
@@ -28,6 +28,7 @@ import tempfile
 import zipfile
 
 import package_rom
+from build_rom import BLANK_MENU_TITLE, read_ranges
 
 SCHEMA = 1
 REPO = "teknal-studio/y2-rekordbox-player"
@@ -87,6 +88,43 @@ def unpack_stock(stock_zip, dest):
     sys.exit(f"{stock_zip} has no {package_rom.SCATTER}")
 
 
+def check_menu_title(img, info):
+    """Check both write locations against the packaged image before making patches."""
+    title = info["menu_title"]
+    if (not isinstance(title, dict) or set(title) != {"file", "size", "ranges"}
+            or title["size"] != len(BLANK_MENU_TITLE)):
+        sys.exit("invalid menu_title metadata")
+
+    limit = os.path.getsize(img)
+    spans = []
+    for name in ("menu_title", "bootanimation"):
+        slot = info.get(name)
+        if (not isinstance(slot, dict) or slot.get("file") != "system.img"
+                or type(slot.get("size")) is not int
+                or not isinstance(slot.get("ranges"), list) or not slot["ranges"]):
+            sys.exit(f"invalid {name} slot in system.img")
+        total = 0
+        for pair in slot["ranges"]:
+            if (not isinstance(pair, list) or len(pair) != 2
+                    or any(type(n) is not int for n in pair)):
+                sys.exit(f"invalid {name} range")
+            offset, length = pair
+            if offset < 0 or length <= 0 or offset + length > limit:
+                sys.exit(f"{name} range outside system.img")
+            spans.append((offset, offset + length))
+            total += length
+        if total != slot["size"]:
+            sys.exit(f"{name} ranges cover {total} bytes, expected {slot['size']}")
+
+    # Sort only for overlap detection. Files can occupy blocks in any order.
+    spans.sort()
+    for (_, end), (start, _) in zip(spans, spans[1:]):
+        if start < end:
+            sys.exit("overlap in menu_title or bootanimation ranges")
+    if read_ranges(img, title["ranges"]) != BLANK_MENU_TITLE:
+        sys.exit("menu_title ranges in system.img must contain the blank title")
+
+
 def build(stock_dir, rom_dir, info, version, tag, out_dir,
           stock_zip_sha256, stock_zip_size):
     """Write the patches and manifest.json into out_dir; return the manifest."""
@@ -96,6 +134,10 @@ def build(stock_dir, rom_dir, info, version, tag, out_dir,
         missing = [n for n in names if not os.path.isfile(os.path.join(folder, n))]
         if missing:
             sys.exit(f"{folder} is missing {missing}")
+    if "menu_title" in info:
+        if "system.img" not in names:
+            sys.exit("menu_title needs system.img in the scatter")
+        check_menu_title(os.path.join(rom_dir, "system.img"), info)
     os.makedirs(out_dir, exist_ok=True)
     if os.listdir(out_dir):
         sys.exit(f"{out_dir} isn't empty: a kit goes in a folder of its own")
@@ -127,6 +169,8 @@ def build(stock_dir, rom_dir, info, version, tag, out_dir,
         "files": files,
         "bootanimation": info["bootanimation"],
     }
+    if "menu_title" in info:
+        manifest["menu_title"] = info["menu_title"]
     with open(os.path.join(out_dir, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)
         f.write("\n")
