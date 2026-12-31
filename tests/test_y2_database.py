@@ -20,6 +20,15 @@ class CardEvents(unittest.TestCase):
                                      'absent', 'absent', 'mount', 'absent', 'mount'),
                          ['1+', '2-', '3+', '4-', '5+', '6-', '7+'])
 
+    def test_remove_after_ready_and_insert_again(self):
+        # Boot with A, eject after success, then repeat for B and reinsert A.
+        # Android may send both eject and unmounted for the same removal.
+        self.assertEqual(self.replay('mount', 'start', 'scan', 'index', 'ready',
+                                     'absent', 'absent', 'mount', 'scan', 'index', 'ready',
+                                     'absent', 'absent', 'mount', 'scan', 'late', 'ready'),
+                         ['1+', 'show', '3/10', 'hide', '2-',
+                          '3+', 'show', '3/10', 'hide', '4-', '5+', 'show', 'hide'])
+
     def test_pending_start(self):
         self.assertEqual(self.replay('mount', 'absent', 'start', 'busy', 'free'), [])
 

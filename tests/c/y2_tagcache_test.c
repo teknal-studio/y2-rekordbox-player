@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <pthread.h>
 #include <stdalign.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -154,6 +155,40 @@ static void progress(int tracks, int step, int maximum)
     }
 }
 #define y2_card_progress progress
+/* Run tagcache_thread on its own thread. At each of two precise points,
+ * let the Android-side thread deliver events before Rockbox continues. */
+#define HZ 100
+enum { SYS_TIMEOUT = 100, SYS_POWEROFF, SYS_REBOOT, SYS_USB_CONNECTED };
+struct queue_event { int id; };
+#define tagcache_import_changelog() assert(0)
+#define usb_acknowledge(...) assert(0)
+#define usb_wait_for_disconnect(...) assert(0)
+#define queue_post(...) assert(0 && "mount callbacks must not enter the Rockbox scheduler")
+static int paused[2], resume_worker[2], wait_ticks;
+static bool stop_at_ready;
+
+static void pause_worker(char where)
+{
+    char cmd;
+    assert(write(paused[1], &where, 1) == 1);
+    assert(read(resume_worker[0], &cmd, 1) == 1);
+    if (cmd == 'X')
+        pthread_exit(NULL);
+}
+
+void y2_card_notify(void)
+{
+    if (stop_at_ready && y2_card_ready())
+        pause_worker('R'); /* published, still finishing slot cleanup */
+}
+
+static void wait_for_event(struct queue_event *ev, int ticks)
+{
+    wait_ticks = ticks;
+    pause_worker('I'); /* idle after all database work */
+    ev->id = SYS_TIMEOUT;
+}
+#define queue_wait_w_tmo(q, ev, ticks) wait_for_event(ev, ticks)
 #include "core.inc"
 int tagcache_get_max_commit_step(void) { return SORTED_TAGS_COUNT+1; }
 
@@ -269,6 +304,59 @@ static void playback(void)
     assert(idx.tag_seek[tag_playtime]==35000);
 }
 
+static void *worker(void *unused)
+{
+    (void)unused;
+    tagcache_thread();
+    return NULL;
+}
+
+static void await_worker(char expected)
+{
+    char where;
+    assert(read(paused[0], &where, 1) == 1 && where == expected);
+}
+
+static void eject_after_indexing(void)
+{
+    char cwd[512];
+    assert(getcwd(cwd, sizeof(cwd)));
+    assert(!pipe(paused) && !pipe(resume_worker));
+    pthread_t thread;
+    /* Boot with A, remove A, insert B, wait for indexing and remove B.
+     * Repeat without restarting and also eject right at publication. */
+    for (int i=0; i<16; ++i) {
+        const char *artist = i%2 ? "Second" : "First";
+        put(CID, i%2 ? B : A);
+        put("card/song.mp3", artist);
+        stop_at_ready = i%4 == 3;
+        y2_card_mount(++generation, true, cwd);
+        if (i == 0)
+            assert(!pthread_create(&thread, NULL, worker, NULL));
+        else
+            assert(write(resume_worker[1], "T", 1) == 1);
+        await_worker(stop_at_ready ? 'R' : 'I');
+        unsigned id = y2_card_ready();
+        assert(id == (unsigned)i+1 && y2_card_busy() == stop_at_ready);
+        assert(last_step == tagcache_get_max_commit_step());
+        track("card/song.mp3", artist, 0, 0);
+
+        y2_card_mount(++generation, false, "");
+        assert(y2_card_state(NULL) == Y2_ABSENT);
+        assert(!y2_card_ready() && !y2_card_enter(id));
+        assert(wait_ticks > 0 && wait_ticks <= HZ/5);
+        if (stop_at_ready) {
+            assert(write(resume_worker[1], "T", 1) == 1);
+            await_worker('I');
+            assert(!y2_card_busy() && !y2_card_ready());
+        }
+    }
+    assert(write(resume_worker[1], "X", 1) == 1);
+    assert(!pthread_join(thread, NULL));
+    close(paused[0]); close(paused[1]);
+    close(resume_worker[0]); close(resume_worker[1]);
+}
+
 static void expect_song(void)
 {
     mount_card(A);
@@ -285,6 +373,10 @@ static void expect_failure(void)
 int main(int argc, char **argv)
 {
     assert(argc==2);
+    if (!strcmp(argv[1],"eject")) {
+        eject_after_indexing();
+        return 0;
+    }
     put("card/song.mp3","First");
     mount_card(A);
     assert(y2_card_ready() && current_tcmh.tch.entry_count==1);

@@ -17,14 +17,9 @@ static void put(const char *path, const char *data)
 
 static int scans;
 static bool success, interrupt, stop_process, replace;
-static int wakes, starts, finishes;
+static int starts, finishes;
 
-static void wake_worker(void)
-{
-    ++wakes;
-}
-
-static void refresh(void)
+void y2_card_notify(void)
 {
     struct y2_status s;
     y2_card_state(&s);
@@ -94,19 +89,18 @@ int main(int argc, char **argv)
         assert(!y2_card_id(id));
     } else if (!strcmp(argv[1], "insert")) {
         /* Rockbox is already running. No Settings or Database action. */
-        y2_card_listen(wake_worker, refresh);
         y2_card_work(build);
-        assert(!scans && !wakes && !y2_card_ready());
+        assert(!scans && !y2_card_ready());
         put(CID, A);
         char cwd[512];
         success = true;
         y2_card_mount(1, true, getcwd(cwd, sizeof(cwd)));
-        assert(wakes == 1);
+        assert(y2_card_state(NULL) == Y2_CHECKING);
         y2_card_work(build);
         assert(scans == 1 && y2_card_ready() && starts == 1 && finishes == 1);
         assert(!access("y2-db/" A "/current", R_OK));
         mount_card(1, A);
-        assert(scans == 1 && wakes == 1);
+        assert(scans == 1 && y2_card_ready());
         y2_card_mount(2, false, "");
         y2_card_work(build);
         assert(!y2_card_ready() && scans == 1);

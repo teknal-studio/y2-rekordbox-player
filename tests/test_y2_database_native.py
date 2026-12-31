@@ -104,6 +104,9 @@ class Tagcache(unittest.TestCase):
     def test_full_rescan(self):
         self.build_and_run("rescan")
 
+    def test_eject_after_indexing_and_repeated_swaps(self):
+        self.build_and_run("eject")
+
     def test_cancel_during_scan_and_commit(self):
         self.build_and_run("cancel")
 
@@ -164,7 +167,8 @@ class Tagcache(unittest.TestCase):
                 section('static bool tempbuf_insert', '#if !defined(PLUGIN)\n#ifndef __PCTOOL__\n\nstatic bool modify_numeric_entry'),
                 section('static bool modify_numeric_entry(int masterfd', '#endif /* !__PCTOOL__ */'),
                 section('static void NO_INLINE check_ignore', '#ifndef __PCTOOL__\nvoid tagcache_build(void)'),
-                section('#include "hosted/android/y2_history.h"', 'static void y2_wake_worker'),
+                section('#include "hosted/android/y2_history.h"', '\n#endif\n\nstatic void tagcache_thread(void)'),
+                section('static void tagcache_thread(void)\n{', 'bool tagcache_prepare_shutdown(void)'),
             ]))
             (root / 'callbacks.inc').write_text(
                 section('static void tagtree_buffer_event(', 'int tagtree_export(',
@@ -181,4 +185,4 @@ class Tagcache(unittest.TestCase):
             (root / 'sys/179:9/device').mkdir(parents=True)
             (root / 'sys/179:9/device/type').write_text('SD\n')
             (root / 'mountinfo').write_text('19 1 179:9 / /mnt/media_rw/sdcard1 rw\n')
-            subprocess.run([root / 'test', case], cwd=tmp, check=True)
+            subprocess.run([root / 'test', case], cwd=tmp, check=True, timeout=45)

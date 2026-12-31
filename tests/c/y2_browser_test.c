@@ -6,6 +6,8 @@
 #include <unistd.h>
 #include "y2_card.h"
 
+void y2_card_notify(void) {}
+
 #define INNIOASIS_Y2
 #define HAVE_TAGCACHE
 #define HAVE_QUICKSCREEN
