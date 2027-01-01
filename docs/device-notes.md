@@ -100,6 +100,29 @@ config: the Y2 turns off after 15 minutes stopped or paused.
 - A backup includes `/data` and device identifiers. Keep it private.
 - Restoring from a backup has not been tested.
 
+## First use on a running Y2
+
+Device testing caught an insertion that left the library empty until the
+tester opened Music Database and confirmed initialization. The agreed
+behavior after that test is to scan every card automatically, including
+first use. A verified card ID lets the Y2 keep history after a successful
+scan. With no reliable ID the library lasts for that mount only.
+
+## Card removal after indexing
+
+On the Y2, removing a second card after indexing could leave Rockbox
+unresponsive. The database worker waits on a queue between checks even
+after the progress screen closes. A host reproduction showed that posting
+to that queue from Android’s media receiver could race the worker’s
+timeout and put the same thread on Rockbox’s runnable list twice.
+
+`Y2CardMonitor` now invalidates the native library before updating the
+screen. The receiver never waits for a search to close or wakes the
+Rockbox queue. The worker checks for a new mount every 200 ms while idle
+and waits for existing readers to release the old index before rebuilding.
+The host test `test_eject_after_indexing_and_repeated_swaps` exercises
+both immediate removal and removal after cleanup, including open searches.
+
 ## Y2 database rescans — device checks pending
 
 The host tests use fixture mounts and synthetic IDs. The shipping app’s access to the removable card ID and storage usage on a physical Y2 remain unverified.

@@ -323,6 +323,7 @@ static void eject_after_indexing(void)
     assert(getcwd(cwd, sizeof(cwd)));
     assert(!pipe(paused) && !pipe(resume_worker));
     pthread_t thread;
+    unsigned reader = 0;
     /* Boot with A, remove A, insert B, wait for indexing and remove B.
      * Repeat without restarting and also eject right at publication. */
     for (int i=0; i<16; ++i) {
@@ -335,13 +336,29 @@ static void eject_after_indexing(void)
             assert(!pthread_create(&thread, NULL, worker, NULL));
         else
             assert(write(resume_worker[1], "T", 1) == 1);
+        if (reader) {
+            /* The new mount must wait for the outgoing search to close.
+             * The worker can still return to its timed wait in the meantime. */
+            await_worker('I');
+            assert(y2_card_state(NULL) == Y2_CHECKING && !y2_card_busy());
+            assert(!y2_card_enter(reader));
+            y2_card_leave();
+            reader = 0;
+            assert(write(resume_worker[1], "T", 1) == 1);
+        }
         await_worker(stop_at_ready ? 'R' : 'I');
         unsigned id = y2_card_ready();
         assert(id == (unsigned)i+1 && y2_card_busy() == stop_at_ready);
         assert(last_step == tagcache_get_max_commit_step());
         track("card/song.mp3", artist, 0, 0);
 
-        y2_card_mount(++generation, false, "");
+        /* Hold one search across an idle eject and one at publication.
+         * Android passes no files directory on removal. */
+        if (i == 5 || i == 7) {
+            assert(y2_card_enter(id));
+            reader = id;
+        }
+        y2_card_mount(++generation, false, NULL);
         assert(y2_card_state(NULL) == Y2_ABSENT);
         assert(!y2_card_ready() && !y2_card_enter(id));
         assert(wait_ticks > 0 && wait_ticks <= HZ/5);
