@@ -40,7 +40,7 @@ Feature complete. The project builds on Innioasis's own Y2 firmware, **Original 
 - rekordbox playlists in rekordbox order, with folders, and titles in playlist lists. The Y2 rebuilds them by itself when the card has a new rekordbox export (see [Playlists](#playlists)).
 - USB disk mode: plugged into a CDJ-3000 or a computer, the Y2 shares its storage by itself and shows a reminder to eject. The card is the first USB drive and internal storage the second, for players that read only the first drive.
 - Hold, like an iPod's hold switch: hold Back for 4 seconds to lock the click wheel buttons, and again to unlock them. A ring counts down; let go early to cancel. The volume keys stay live, and a red padlock shows on Now Playing.
-- The Rockbox database (browse by Artist, Album, Genre) indexes the card only; its files stay on internal storage. For a new card, use Settings → General Settings → Database → Initialize Now.
+- The Rockbox database (browse by Artist, Album, Genre) indexes only the card and keeps its files on internal storage. The Y2 ignores older Database Directory settings and leaves the files in those custom folders untouched. For a new card, use Settings → General Settings → Database → Initialize Now.
 
 - Long sessions: playback ran 1 h 39 min on battery with no drops. The Y2 turns itself off after 15 minutes idle (stopped or paused).
 

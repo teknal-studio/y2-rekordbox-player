@@ -109,6 +109,56 @@ class NativeCard(unittest.TestCase):
                 with self.subTest(mode=mode):
                     subprocess.run([exe, mode], cwd=exe.parent, check=True, timeout=5)
 
+    def test_saved_database_directory(self):
+        cache = (APPS / 'tagcache.c').read_text()
+        plugin = (APPS / 'plugins/tagcache/tagcache.c').read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            (tmp / 'dbpath.inc').write_text(
+                section(cache, '#if defined(INNIOASIS_Y2) && !defined(PLUGIN)', '/* Allow a little drift')
+                + section(cache, '#define TAGCACHE_FILE_TEMP ', '/* Flags */')
+                + '#ifdef Y2_CARD_DATABASE\n'
+                + function(cache, 'static bool y2_retire_db_file(')
+                + function(cache, 'static bool y2_prepare_database(')
+                + '#endif\n'
+                + function(cache, 'void tagcache_init(void)\n{')
+                + function(cache, 'bool tagcache_rebuild(void)\n{')
+                + 'static void commit_plugin_path(void) {\n'
+                + section(plugin, '    filenametag_fd = -1;', '    tc_stat.initialized = true;')
+                + '}\n')
+            files = ('database_idx.tcd', 'database_tmp.tcd', 'database_state.tcd',
+                     'database_0.tcd', 'personal.m3u8')
+            for target in ('Y2', 'Y1'):
+                exe = tmp / target
+                subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', tmp,
+                                '-DINNIOASIS_' + target, 'tests/c/y2_card_dbpath_test.c',
+                                '-o', exe], cwd=ROOT, check=True)
+                for mode in ('reset', 'reuse', 'absent', 'plugin'):
+                    with self.subTest(target=target, mode=mode):
+                        work = tmp / (target + '-' + mode)
+                        for folder in ('internal', 'custom'):
+                            (work / folder).mkdir(parents=True)
+                            for name in files:
+                                (work / folder / name).write_bytes((folder + name).encode())
+                        subprocess.run([exe, mode], cwd=work, check=True, timeout=5)
+                        for folder in ('internal', 'custom'):
+                            clean = target == 'Y2' and folder == 'internal' and mode in ('reset', 'absent')
+                            expected = ('personal.m3u8',) if clean else files
+                            self.assertEqual({p.name: p.read_bytes() for p in (work / folder).iterdir()},
+                                             {name: (folder + name).encode() for name in expected})
+
+    def test_set_as_directory_menu(self):
+        source = (APPS / 'onplay.c').read_text()
+        menu = section(source, 'static bool set_catalogdir(void)', 'static int onplaymenu_callback(')
+        for target in ('Y2', 'Y1'):
+            with self.subTest(target=target):
+                code = subprocess.run(['cc', '-E', '-P', '-x', 'c', '-DHAVE_TAGCACHE',
+                                       '-DINNIOASIS_' + target, '-'], input=menu,
+                                      text=True, capture_output=True, check=True).stdout
+                self.assertEqual('set_databasedir_item' in code, target == 'Y1')
+                self.assertIn('&set_catalogdir_item', code)
+                self.assertIn('&set_startdir_item', code)
+
     def test_loss_during_database_search_and_commit(self):
         cache = (APPS / 'tagcache.c').read_text()
         header = (APPS / 'tagcache.h').read_text()
