@@ -29,6 +29,20 @@ restored playback and a prompt. Check the wheel, hold and volume after wake.
 - The CDJ writes to the card: `export.pdb` grew from 774,144 to 790,528 bytes after use and still parses.
 - macOS writes `._` files on exFAT and FAT. Removing them changes folder times, which matters for playlist order (see below).
 
+## SD card loss on the Y2
+
+At startup or after USB sharing, Android can report the card as unmounted before it starts checking it. Rockbox keeps the library unavailable during that interval and preserves the index, queue and resume position until it can verify the card. A recorded removal still takes priority. Once checking begins, an unmount counts as a loss.
+
+The host replay also covers USB disconnect while internal storage is still shared. Rockbox remembers that USB took the storage through the temporary unmount. When internal storage returns, Rockbox checks the card again. The same verified card keeps its saved library and playback position. A different or absent card clears that card’s library and queue.
+
+On an ordinary start without a card, Rockbox keeps an internal-only queue and its resume position. It checks the saved playlist commands and any referenced internal M3U for removable paths before replay. A recorded loss or card replacement still ends the previous playback session. Host tests replay the queue after Stop and restart, including relative filenames, mixed storage and a card entry late in a long queue.
+
+Rockbox treats Android’s eject, unmount and removal notifications for `/storage/sdcard1` as a single loss. USB sharing has its own handover. The retiring process mutes its AudioTrack before storage cleanup, cancels playback and leaves a private marker so a restart opens the main menu. The new process checks the removable SD CID before reusing an internal index. An ambiguous or inaccessible CID limits indexing to the current session. Playlist reuse also requires matching hashes of the export and generated files.
+
+Host tests use simulated media events, a fake AudioTrack, JNI and native Rockbox functions. They cover a blocked write and read, delayed callbacks, interrupted browsing, a handover timeout, a replacement export with the same size and timestamp and preservation of user files. The service replay rejects writes to a read-only card fixture and compares its file manifest before and after.
+
+These are host results. The Y2’s access to the CID, Android notification delay, time to audible silence, physical output behavior and time for the launcher to return to the menu have not been measured on hardware. No live card pull or live playback test was performed.
+
 ## Playlists
 
 - The stock player shows `.m3u8` files but does nothing when one is opened, so Rockbox is required.
